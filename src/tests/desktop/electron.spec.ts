@@ -96,7 +96,7 @@ test("Electron starts isolated, serves the current canvas to a local client and 
   }
 });
 
-test("desktop clipboard transfers styled blocks and supports native edit commands", async ({}, info) => {
+test("desktop clipboard transfers styled blocks and independent frames with native edit commands", async ({}, info) => {
   const app = await launch(info);
   try {
     const page = await app.firstWindow();
@@ -118,6 +118,16 @@ test("desktop clipboard transfers styled blocks and supports native edit command
     await button("Block icon").click();
     await button("No icon").click();
     await expect(clouds).toHaveCount(1);
+    await button("Frame").click();
+    await page.mouse.click(840, 450);
+    await page.getByLabel("Frame title").fill("Workers");
+    await page.getByLabel("Frame title").press("Enter");
+    await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].webContents.cut());
+    await expect(page.locator("[data-frame]")).toHaveCount(0);
+    await expect(page.locator("[data-block]")).toHaveCount(2);
+    await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].webContents.paste());
+    await expect(page.locator(".canvas-frame.chosen")).toHaveText("Workers");
+    await expect(page.locator("[data-block]")).toHaveCount(2);
   } finally {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach(win => win.destroy()));
     await app.close();

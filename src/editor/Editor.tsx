@@ -14,7 +14,7 @@ import { WIDTH, HEIGHT, icons, offsets, type Block, type Frame, type Link, type 
   type Snapshot, type McpStatus, type Diagram, type Access } from "../contracts/model";
 import { SketchBlock, SketchArrow, Interaction, blockIcons, type SketchNode, type BlockField } from "./Sketch";
 import { CanvasFrame, DrawFrame, FrameOptions, Swatches, type FrameNode } from "./Frame";
-import { copyBlocks, readBlocks, pasteBounds } from "./clipboard";
+import { copySelection, readSelection, pasteBounds } from "./clipboard";
 import { AgentPanel } from "./AgentPanel";
 import "@xyflow/react/dist/style.css";
 import "@fontsource/handlee/latin-400.css";
@@ -34,13 +34,18 @@ interface ViewState {
   tool: Tool;
   selected: Set<string>;
   link?: string;
-  frameId?: string;
+  frameIds: Set<string>;
   editing?: BlockField | "title";
   source?: string;
 }
 type Menu = "file" | "recent" | "help" | "agent" | "rename" | "icons" | undefined;
 type Crumb = { id: string; label: string; owner?: Block };
-const reset: ViewState = { tool: "select", selected: new Set(), link: undefined, frameId: undefined, editing: undefined, source: undefined };
+const reset: ViewState = { tool: "select", selected: new Set(), link: undefined, frameIds: new Set(), editing: undefined, source: undefined };
+function toggle(ids: Set<string>, id: string) {
+  const next = new Set(ids);
+  if (!next.delete(id)) next.add(id);
+  return next;
+}
 const fitOptions = { padding: 0.11, maxZoom: 1.2, minZoom: 0.1 };
 const message = (err: unknown) => String(err instanceof Error ? err.message : err).replace(/^Error invoking remote method '[^']+': Error: /, "").split("\n")[0];
 
@@ -84,12 +89,13 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
 }) {
   const { project } = state;
   const [store] = useState(() => createStore<ViewState>(() => reset));
-  const { tool, selected, editing, source, link, frameId } = useStore(store);
+  const { tool, selected, editing, source, link, frameIds } = useStore(store);
   const update = store.setState;
   const flow = useReactFlow<CanvasNode>();
   const { zoom } = useViewport();
   const frames = diagram.frames ?? [];
-  const frame = frames.find(f => f.id === frameId);
+  const selectedFrames = frames.filter(f => frameIds.has(f.id));
+  const frame = selectedFrames.length === 1 ? selectedFrames[0] : undefined;
   const [resizing, setResizing] = useState<Rect>();
   const [fitOnOpen] = useState(() => !viewport && diagram.blocks.length + frames.length > 0);
   const [menu, setMenu] = useState<Menu>();
@@ -157,6 +163,12 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
   function selectBlock(block: Block) {
     update({ ...reset, selected: new Set([block.id]) });
   }
+  function selectFrame(id: string, shift = false) {
+    update({ ...reset, frameIds: shift ? toggle(frameIds, id) : new Set([id]) });
+  }
+  function editFrame(id: string) {
+    update({ ...reset, frameIds:new Set([id]), editing:"title" });
+  }
   function editBlock(id: string, editing: BlockField = "label") {
     update({ ...reset, selected: new Set([id]), editing });
   }
@@ -174,7 +186,7 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
   async function createFrame(bounds: Rect, click: boolean) {
     const frame: Frame = { ...bounds, id:crypto.randomUUID(), title:"Frame", color:"transparent", border:"solid" };
     if (await dispatch({ type:"addFrame", diagram:diagram.id, frame })) {
-      update({ ...reset, frameId:frame.id, editing:"title" });
+      editFrame(frame.id);
       if (click) reveal(frame);
     }
   }
@@ -288,19 +300,23 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
       if (!await dispatch({ type: "remove", diagram: diagram.id, block: selection.map(b => b.id) })) return;
     }
     else if (link) await dispatch({ type: "disconnect", diagram: diagram.id, link });
-    else if (frame) await dispatch({ type:"removeFrame", diagram:diagram.id, frame:frame.id });
+    else if (selectedFrames.length) {
+      if (!await dispatch({ type:"removeFrame", diagram:diagram.id, frame:selectedFrames.map(f => f.id) })) return;
+    }
     update(reset);
   }
   async function paste(data: DataTransfer) {
-    const copied = readBlocks(data);
+    const copied = readSelection(data);
     if (!copied) return;
     const { fragment, root } = copied;
     const center = flow.screenToFlowPosition({ x: innerWidth / 2, y: innerHeight / 2 });
     const bounds = pasteBounds(diagram, root, center);
     const next = await dispatch({ type:"paste", diagram:diagram.id, fragment, x:bounds.x, y:bounds.y });
     if (!next) return;
-    const added = next.project.diagrams.find(d => d.id === diagram.id)!.blocks.slice(diagram.blocks.length);
-    update({ ...reset, selected: new Set(added.map(b => b.id)) });
+    const page = next.project.diagrams.find(d => d.id === diagram.id)!;
+    const addedFrames = page.frames?.slice(frames.length) ?? [];
+    const addedBlocks = page.blocks.slice(diagram.blocks.length);
+    update({ ...reset, selected:new Set(addedBlocks.map(b => b.id)), frameIds:new Set(addedFrames.map(f => f.id)) });
     reveal(bounds);
   }
   function blockClick(block: Block, shift: boolean) {
@@ -310,9 +326,7 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
       if (other) connect(other, block);
       else update({ source: block.id });
     } else if (shift) {
-      const ids = new Set(selected);
-      if (!ids.delete(block.id)) ids.add(block.id);
-      update({ ...reset, selected: ids });
+      update({ ...reset, selected: toggle(selected, block.id) });
     } else selectBlock(block);
   }
   function chooseFile(op: Action | "rename" | "recent") {
@@ -332,10 +346,10 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
         (e.target instanceof Element && e.target.closest("input,textarea,[contenteditable]"))) return;
       if (e.type === "paste") {
         e.preventDefault();
-        void paste(e.clipboardData).catch(() => notify("Could not paste these blocks."));
-      } else if (selection.length) {
+        void paste(e.clipboardData).catch(() => notify("Could not paste this selection."));
+      } else if (selection.length || selectedFrames.length) {
         e.preventDefault();
-        copyBlocks(e.clipboardData, project, diagram, selected);
+        copySelection(e.clipboardData, project, diagram, selected, selectedFrames);
         if (e.type === "cut") void remove(true);
       }
     }
@@ -350,7 +364,11 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
       const k = e.key.toLowerCase();
       if (e.metaKey || e.ctrlKey) {
         const cmd = ({ s: e.shiftKey ? "saveAs" : "save", o: "open", n: "new", z: e.shiftKey ? "redo" : "undo" } as const)[k as "s"|"o"|"n"|"z"];
-        if (k === "a") { e.preventDefault(); update({ ...reset, selected: new Set(blocks.keys()) }); }
+        if (k === "a") {
+          e.preventDefault();
+          if (selectedFrames.length || !blocks.size) update({ ...reset, frameIds:new Set(frames.map(f => f.id)) });
+          else update({ ...reset, selected:new Set(blocks.keys()) });
+        }
         else if (cmd && (!bridge.onAction || k === "z")) { e.preventDefault(); void action(cmd); }
         return;
       }
@@ -381,7 +399,7 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
     const bounds = active && resizing ? resizing : f;
     nodes.push({
       id, type:"frame", width:bounds.width, height:bounds.height, position:drag?.get(id) ?? {x:bounds.x, y:bounds.y},
-      zIndex:-1, style:{ pointerEvents:"none" }, ariaLabel:f.title || "Frame",
+      selected:frameIds.has(f.id), style:{ zIndex:-1, pointerEvents:"none" }, ariaLabel:f.title || "Frame",
       data:{ frame:f, active, editing:active && editing === "title",
         finish(title) {
           update({ editing:undefined });
@@ -416,32 +434,37 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
         panOnDrag={tool === "pan" || tool === "select" ? true : [1]} panOnScroll zoomOnDoubleClick={false}
         onMoveEnd={(_, view) => remember(view)}
         onNodeClick={(e, n) => {
-          if (n.type === "frame") update({ ...reset, frameId:n.data.frame.id });
+          if (n.type === "frame") selectFrame(n.data.frame.id, e.shiftKey);
           else blockClick(n.data, e.shiftKey);
         }}
         onNodeContextMenu={(e,n) => {
           e.preventDefault();
-          if (n.type === "frame") update({ ...reset, frameId:n.data.frame.id });
+          if (n.type === "frame") selectFrame(n.data.frame.id);
           else selectBlock(n.data);
         }}
         onNodeDoubleClick={(e, n) => {
           if (tool !== "select") return;
-          if (n.type === "frame") update({ ...reset, frameId:n.data.frame.id, editing:"title" });
+          if (n.type === "frame") editFrame(n.data.frame.id);
           else editBlock(n.id, (e.target as Element).closest(".block-detail") ? "detail" : "label");
         }}
         onNodeDragStart={(_, n) => {
-          if (n.type === "frame") update({ ...reset, frameId:n.data.frame.id });
-          else if (!selected.has(n.id)) selectBlock(n.data);
+          if (n.type === "frame") {
+            if (!frameIds.has(n.data.frame.id)) selectFrame(n.data.frame.id);
+          } else if (!selected.has(n.id)) selectBlock(n.data);
         }}
         onNodeDrag={(_, __, nodes) => setDrag(new Map(nodes.map(n => [n.id, n.position])))}
         onNodeDragStop={(_, n, nodes) => {
           setDrag(undefined);
+          const origin = n.type === "frame" ? n.data.frame : n.data;
+          const dx = Math.round(n.position.x - origin.x), dy = Math.round(n.position.y - origin.y);
+          if (!dx && !dy) return;
           if (n.type === "frame") {
-            patchFrame(n.data.frame, { x:Math.round(n.position.x), y:Math.round(n.position.y) });
-            return;
+            const ids = nodes.filter(node => node.type === "frame").map(node => node.data.frame.id);
+            void dispatch({ type:"moveFrames", diagram:diagram.id, frame:ids, dx, dy });
+          } else {
+            const ids = nodes.filter(node => node.type === "sketch").map(node => node.id);
+            void dispatch({ type:"move", diagram:diagram.id, block:ids, dx, dy });
           }
-          const dx = Math.round(n.position.x - n.data.x), dy = Math.round(n.position.y - n.data.y);
-          if (dx || dy) void dispatch({ type: "move", diagram: diagram.id, block: nodes.map(b => b.id), dx, dy });
         }}
         onEdgeClick={(_, e) => update({ ...reset, link: e.id })}
         onPaneClick={e => {
@@ -585,9 +608,9 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
         <SquareStack size={16}/>Make system</button>}
       <i/><button className="danger" aria-label="Delete block" title="Delete block" onClick={() => remove()}><Trash2 size={17}/></button>
     </div>}
-    {selection.length > 1 && <div className="island format">
-      <span className="move-tip">{selection.length} blocks selected</span><i/>
-      <button className="danger" onClick={() => remove()}><Trash2 size={16}/>Delete blocks</button>
+    {(selection.length > 1 || selectedFrames.length > 1) && <div className="island format">
+      <span className="move-tip">{selectedFrames.length ? `${selectedFrames.length} frames` : `${selection.length} blocks`} selected</span><i/>
+      <button className="danger" onClick={() => remove()}><Trash2 size={16}/>Delete {selectedFrames.length ? "frames" : "blocks"}</button>
     </div>}
     {frame && !editing && <FrameOptions frame={frame} patch={patch => patchFrame(frame, patch)}
       edit={() => update({editing:"title"})} remove={() => remove()}/>}
@@ -605,7 +628,7 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
       <p>Double-click the canvas to add a block. Double-click a label or subtext to edit it.</p>
       <p>Hover over a block. Click a side arrow to add a neighbor or drag it to another block.</p>
       <p>Click a connection to choose its arrowheads or drag either end to reconnect.</p>
-      <p>Press <b>F</b> and drag to draw a frame. Drag its title to move it independently of the blocks.</p>
+      <p>Press <b>F</b> and drag to draw a frame. Shift-click frame titles to select several. Moving or copying frames leaves blocks in place.</p>
       <p>Click a block to change its color, icon or border. Shift-click to select more blocks.</p>
       <p>Choose <b>Make system</b>. Click the stacked squares in the block’s top right corner to enter.</p>
       <p>Choose <b>Delete subsystem</b> to clear its contents and keep the block and its arrows.</p>

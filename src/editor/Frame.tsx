@@ -16,9 +16,9 @@ export type FrameNode = Node<{
 const borders = { transparent:"#bfc0cb", paper:"#bab9af", lilac:"#a28bd9", sky:"#7aa8d0",
   mint:"#69b599", sand:"#d5ae55", rose:"#d78e84" };
 
-export function CanvasFrame({ data }: NodeProps<FrameNode>) {
+export function CanvasFrame({ data, selected }: NodeProps<FrameNode>) {
   const { frame, active, editing, finish, resize } = data;
-  return <div data-frame={frame.id} data-color={frame.color} className={`canvas-frame ${active ? "chosen" : ""}`}
+  return <div data-frame={frame.id} data-color={frame.color} className={`canvas-frame ${selected ? "chosen" : ""}`}
     style={{ borderColor:borders[frame.color], borderStyle:frame.border,
       background:frame.color === "transparent" ? "transparent" : palette[frame.color] + "80" }}>
     <div className="frame-title" title={frame.title}>

@@ -2,7 +2,7 @@
 
 - Start on macOS with Electron and TypeScript. No sign-in.
 - Sketch labeled blocks with optional editable subtext in Excalidraw’s style.
-- Draw resizable background frames with a title, fill and border. Frames never own or move blocks.
+- Draw resizable background frames with a title, fill and border. Cut, copy and paste selected frames independently of the blocks and arrows inside.
 - Show a line or arrowheads at either or both ends of a connection.
 - Hover to reveal one arrow per side. Click to add a connected block in that direction. Drag to connect existing blocks.
 - Click a block to select it and change its color, icon or border. Shift-click to select multiple blocks.

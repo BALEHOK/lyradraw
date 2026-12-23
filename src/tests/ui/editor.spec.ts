@@ -475,3 +475,99 @@ test("direction controls reflect links drawn right to left or vertically", async
   await button(page, "Up").click();
   await expect(vertical.locator("[data-arrowhead]")).toHaveAttribute("data-arrowhead", "from");
 });
+
+test("copy and cut a styled frame across systems without its blocks or arrows", async ({page}) => {
+  const frames = page.locator("[data-frame]");
+  const chosen = page.locator(".canvas-frame.chosen");
+  const blocks = page.locator("[data-block]");
+  const edges = page.locator(".react-flow__edge");
+  await button(page, "Frame").click();
+  await page.mouse.move(305, 325);
+  await page.mouse.down();
+  await page.mouse.move(865, 550, {steps:8});
+  await page.mouse.up();
+  const title = page.getByLabel("Frame title");
+  await title.fill("Applications");
+  await title.press("Enter");
+  await button(page, "mint").click();
+  await button(page, "Dashed border").click();
+  const originalId = (await chosen.getAttribute("data-frame"))!;
+  // Paste can pan and zoom the viewport. Compare the unscaled frame dimensions.
+  const dimensions = () => chosen.evaluate(el => [el.clientWidth, el.clientHeight]);
+  const original = await dimensions();
+  await block(page, "editor").click();
+  await frames.locator(".frame-title").click();
+  await page.keyboard.press("ControlOrMeta+c");
+  for (const count of [2, 3]) {
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(frames).toHaveCount(count);
+    await expect(chosen).toHaveCount(1);
+    await expect(chosen).not.toHaveAttribute("data-frame", originalId);
+    await expect(chosen).toHaveText("Applications");
+    await expect(chosen).toHaveAttribute("data-color","mint");
+    await expect(chosen).toHaveCSS("border-top-style","dashed");
+    await expect(chosen).toBeInViewport();
+    expect(await dimensions()).toEqual(original);
+    await expect(blocks).toHaveCount(8);
+    await expect(edges).toHaveCount(7);
+  }
+  await button(page,"Undo").click();
+  await button(page,"Undo").click();
+  await expect(frames).toHaveCount(1);
+  await button(page, "Fit to screen").click();
+  await frames.locator(".frame-title").click();
+  await page.keyboard.press("ControlOrMeta+x");
+  await expect(frames).toHaveCount(0);
+  await expect(blocks).toHaveCount(8);
+  await expect(page.getByTestId("rf__edge-editor-session")).toBeVisible();
+  await subsystem(page, "engine").click();
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(chosen).toHaveText("Applications");
+  await expect(chosen).toHaveAttribute("data-color","mint");
+  await expect(blocks).toHaveCount(4);
+  await expect(edges).toHaveCount(3);
+  await button(page, "Undo").click();
+  await expect(frames).toHaveCount(0);
+  await button(page, "Back").click();
+  await button(page, "Undo").click();
+  await expect(frames).toHaveAttribute("data-frame", originalId);
+  await expect(blocks).toHaveCount(8);
+  await expect(edges).toHaveCount(7);
+});
+
+test("Shift-selected frames cut, paste and move as one selection while title edits keep native shortcuts", async ({page}) => {
+  await menu(page, "New project");
+  const input = page.getByLabel("Frame title");
+  for (const [name,x] of [["Left",380],["Right",990]] as const) {
+    await button(page, "Frame").click();
+    await page.mouse.click(x,320);
+    await input.fill(name);
+    await input.press("ControlOrMeta+a");
+    await input.press("ControlOrMeta+x");
+    await expect(input).toHaveValue("");
+    await input.press("ControlOrMeta+v");
+    await expect(input).toHaveValue(name);
+    await input.press("Enter");
+  }
+  await page.getByText("Left", {exact:true}).click({modifiers:["Shift"]});
+  const selected = page.locator(".canvas-frame.chosen");
+  await expect(selected).toHaveCount(2);
+  await page.keyboard.press("ControlOrMeta+x");
+  await expect(page.locator("[data-frame]")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(selected).toHaveText(["Left","Right"]);
+  const left = (await selected.first().boundingBox())!;
+  const right = (await selected.last().boundingBox())!;
+  expect(right.x - left.x).toBeCloseTo(610, 0);
+  await selected.first().locator(".frame-title").hover();
+  await page.mouse.down();
+  await page.mouse.move(left.x + left.width / 2, left.y + 130, {steps:12});
+  await page.mouse.up();
+  await expect.poll(async () => (await selected.last().boundingBox())!.y).toBeGreaterThan(right.y + 80);
+  await button(page, "Undo").click();
+  await expect.poll(async () => (await page.locator("[data-frame]").last().boundingBox())!.y).toBeCloseTo(right.y, 0);
+  await button(page, "Undo").click();
+  await expect(page.locator("[data-frame]")).toHaveCount(0);
+  await button(page, "Undo").click();
+  await expect(page.locator("[data-frame]")).toHaveText(["Left","Right"]);
+});

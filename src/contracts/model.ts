@@ -65,7 +65,8 @@ export const projectSchema = z.strictObject({
 });
 
 const target = { diagram: id, block: id };
-const selection = { diagram: id, block: z.union([id, z.array(id).min(1).max(5000)]) };
+const selection = z.union([id, z.array(id).min(1).max(5000)]);
+const delta = { dx: z.number().finite(), dy: z.number().finite() };
 export const commandSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("rename"), title: label }),
   z.strictObject({ type: z.literal("add"), diagram: id, block: block.omit({ system: true }) }),
@@ -76,13 +77,14 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("setArrowheads"), diagram: id, link: id, heads }),
   z.strictObject({ type: z.literal("addFrame"), diagram: id, frame }),
   z.strictObject({ type: z.literal("updateFrame"), diagram: id, frame: id, patch: frame.omit({ id:true }).partial() }),
-  z.strictObject({ type: z.literal("removeFrame"), diagram: id, frame: id }),
+  z.strictObject({ type: z.literal("removeFrame"), diagram: id, frame: selection }),
+  z.strictObject({ type: z.literal("moveFrames"), diagram: id, frame: selection, ...delta }),
   z.strictObject({ type: z.literal("reconnect"), ...target, link: id, end: z.enum(["from", "to"]), side: z.enum(sides) }),
   z.strictObject({ type: z.literal("system"), ...target, child: id }),
   z.strictObject({ type: z.literal("unmark"), ...target }),
   z.strictObject({ type: z.literal("deleteSubsystem"), ...target }),
-  z.strictObject({ type: z.literal("move"), ...selection, dx: z.number().finite(), dy: z.number().finite() }),
-  z.strictObject({ type: z.literal("remove"), ...selection }),
+  z.strictObject({ type: z.literal("move"), diagram: id, block: selection, ...delta }),
+  z.strictObject({ type: z.literal("remove"), diagram: id, block: selection }),
   z.strictObject({ type: z.literal("disconnect"), diagram: id, link: id }),
 ]);
 export const batchSchema = z.array(commandSchema).min(1).max(200);

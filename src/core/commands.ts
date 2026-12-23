@@ -53,6 +53,13 @@ function extend(page: Diagram, block: Block, side: Side, id: string, label: stri
   connect(page, { id: crypto.randomUUID(), from: block.id, to: id, fromSide: side, toSide: opposite[side] });
 }
 
+function selectItems<T extends {id:string}>(items: T[], target: string | string[], name: string) {
+  const ids = new Set(typeof target === "string" ? [target] : target);
+  const selected = items.filter(item => ids.has(item.id));
+  if (selected.length !== ids.size) throw new Error(`${name} not found.`);
+  return { ids, selected };
+}
+
 function apply(project: Project, op: Command) {
   if (op.type === "rename") {
     project.title = op.title;
@@ -67,11 +74,16 @@ function apply(project: Project, op: Command) {
     case "paste":
       paste(project, page, op);
       return;
+    case "moveFrames":
+    case "removeFrame": {
+      const { ids, selected } = selectItems(page.frames ?? [], op.frame, "Frame");
+      if (op.type === "removeFrame") page.frames = page.frames?.filter(f => !ids.has(f.id));
+      else for (const f of selected) { f.x += op.dx; f.y += op.dy; }
+      return;
+    }
     case "move":
     case "remove": {
-      const ids = new Set(typeof op.block === "string" ? [op.block] : op.block);
-      const selected = page.blocks.filter(b => ids.has(b.id));
-      if (selected.length !== ids.size) throw new Error("Block not found.");
+      const { ids, selected } = selectItems(page.blocks, op.block, "Block");
       if (op.type === "move") {
         for (const b of selected) { b.x += op.dx; b.y += op.dy; }
         return;
@@ -87,12 +99,10 @@ function apply(project: Project, op: Command) {
     case "addFrame":
       (page.frames ??= []).push(op.frame);
       return;
-    case "updateFrame":
-    case "removeFrame": {
+    case "updateFrame": {
       const frame = page.frames?.find(f => f.id === op.frame);
       if (!frame) throw new Error("Frame not found.");
-      if (op.type === "updateFrame") Object.assign(frame, op.patch);
-      else page.frames = page.frames?.filter(f => f !== frame);
+      Object.assign(frame, op.patch);
       return;
     }
     case "setArrowheads":
