@@ -7,7 +7,7 @@ import { createStore, useStore } from "zustand";
 import {
   ChevronDown, ChevronRight, ArrowLeft, MousePointer2, MoveUpRight, Square, Hand, SquareStack,
   Undo2, Redo2, Maximize, Minus, Plus, HelpCircle, FolderOpen, FilePlus2, Save, SaveAll, FilePenLine,
-  Network, Cable, Trash2, Pencil, X, Check, ArrowUpRight, CornerDownRight,
+  History, FileJson, Cable, Trash2, Pencil, X, Check, ArrowUpRight, CornerDownRight,
 } from "lucide-react";
 import { WIDTH, HEIGHT, colors, offsets, type Block, type Side, type Action, type Command, type EditorBridge,
   type Snapshot, type McpStatus, type Diagram, type Access } from "../contracts/model";
@@ -33,7 +33,7 @@ interface ViewState {
   editing?: string;
   source?: string;
 }
-type Menu = "file" | "help" | "agent" | "rename" | undefined;
+type Menu = "file" | "recent" | "help" | "agent" | "rename" | undefined;
 type Crumb = { id: string; label: string; owner?: Block };
 const reset: ViewState = { tool: "select", selected: undefined, link: undefined, editing: undefined, source: undefined };
 const fitOptions = { padding: 0.11, maxZoom: 1.2, minZoom: 0.1 };
@@ -127,10 +127,10 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
     setMenu(undefined);
     try {
       const next = await bridge.action(op);
-      if (next.revision === state.revision) return;
+      if (next.revision === state.revision || op === "clearRecent") return;
       if (op === "save" || op === "saveAs") notify("Saved " + next.fileName);
       else update(reset);
-      if (["new", "open", "example"].includes(op)) {
+      if (op === "new" || op === "open" || typeof op === "object") {
         navigate([]);
         void configure();
       }
@@ -265,7 +265,8 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
     } else if (block.system && !shift) enter([...trail, block.system]);
     else selectBlock(block);
   }
-  function chooseFile(op: Action | "rename") {
+  function chooseFile(op: Action | "rename" | "recent") {
+    if (op === "recent") { setMenu("recent"); return; }
     if (op === "rename") { setTitle(project.title); setMenu("rename"); }
     else void action(op);
   }
@@ -363,7 +364,7 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
       <circle cx={wire.end.x} cy={wire.end.y} r={5} /></svg>}
     <header>
       <div className="island project">
-        <button data-menu aria-label="Project menu" title="Project menu" onClick={() => setMenu(menu === "file" ? undefined : "file")}>
+        <button data-menu aria-label="Project menu" title="Project menu" onClick={() => setMenu(menu === "file" || menu === "recent" ? undefined : "file")}>
           <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="3">
             <path d="M9 5 5 24Q4 28 8 27L26 24M8 24 20 12 26 24" />
             <circle cx="9" cy="5" r="3" fill="currentColor"/><circle cx="20" cy="12" r="3" fill="white"/>
@@ -397,10 +398,22 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
     {menu === "file" && <div className="panel file-menu" role="menu">
       {([
         ["new", "New project", FilePlus2, "⌘N"], ["open", "Open JSON…", FolderOpen, "⌘O"],
+        ["recent", "Open Recent", History, ""],
         ["save", "Save", Save, "⌘S"], ["saveAs", "Save as…", SaveAll, "⇧⌘S"],
-        ["rename", "Rename project", FilePenLine, ""], ["example", "Open example", Network, ""],
+        ["rename", "Rename project", FilePenLine, ""],
       ] as const).map(([key,label,Icon,keybind]) =>
-        <button role="menuitem" key={key} onClick={() => chooseFile(key)}><Icon size={17}/>{label}<kbd>{keybind}</kbd></button>)}
+        <button role="menuitem" key={key} disabled={key === "recent" && !state.recentFiles.length}
+          onClick={() => chooseFile(key)}><Icon size={17}/>{label}<kbd>{key === "recent" ? <ChevronRight size={15}/> : keybind}</kbd></button>)}
+    </div>}
+    {menu === "recent" && <div className="panel file-menu recent-menu" role="menu" aria-label="Recent files">
+      <button role="menuitem" onClick={() => setMenu("file")}><ArrowLeft size={17}/>Open Recent</button>
+      {state.recentFiles.map(path => {
+        const slash = path.lastIndexOf("/");
+        return <button role="menuitem" key={path} title={path} onClick={() => action({type:"openRecent", path})}>
+          <FileJson size={17}/><span>{path.slice(slash + 1)}{slash >= 0 && <small><bdi dir="ltr">{path.slice(0, slash) || "/"}</bdi></small>}</span>
+        </button>;
+      })}
+      <button role="menuitem" onClick={() => action("clearRecent")}><X size={17}/>Clear Recent</button>
     </div>}
     {menu === "rename" && <form className="panel rename" onSubmit={e => {
       e.preventDefault(); if (!title.trim()) return; setMenu(undefined);

@@ -8,12 +8,13 @@ async function menu(page: Page, name: string) {
 }
 test.beforeEach(async ({ page }) => {
   await page.goto("/src/tests/ui/index.html");
+  await menu(page, "Open JSON");
   await expect(page.locator("[data-block]")).toHaveCount(8);
   await expect(page.locator(".react-flow__edge")).toHaveCount(7);
   await page.evaluate(() => document.fonts.ready);
 });
 
-test("example, hover, one-click extension, typing and undo", async ({page}, info) => {
+test("hover, one-click extension, typing and undo", async ({page}, info) => {
   await page.screenshot({path: info.outputPath("overview.png")});
   const source = block(page, "desktop");
   const arrows = source.locator(".port");
@@ -213,8 +214,8 @@ test("new project, add, drag, save and reopen through memory storage", async ({p
   await expect.poll(async () => (await label.boundingBox())!.x).toBeGreaterThan(before.x + 160);
   await button(page,"Save").click();
   await expect(page.getByRole("status").filter({hasText:"Saved diagram.json"})).toBeVisible();
-  await menu(page, "Open example");
-  await expect(block(page,"desktop")).toBeVisible();
+  await menu(page, "New project");
+  await expect(page.getByText("Start a diagram")).toBeVisible();
   await menu(page,"Open JSON");
   await expect(label).toBeVisible();
   await expect(page.locator("[data-block]")).toHaveCount(1);

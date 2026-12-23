@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { memory } from "../memory";
+import { withDiagram } from "../memory";
 import { createMcp } from "../../mcp/server";
 import type { Command, Snapshot } from "../../contracts/model";
 
@@ -9,9 +9,9 @@ const addClient: Command = { type:"extend", diagram:"overview", block:"desktop",
 const rename: Command = { type:"rename", title:"Client architecture" };
 
 describe("document session with in-memory files", () => {
-  it("creates a linked neighbor, chooses a free position, and undoes the whole edit", () => {
-    const {session} = memory();
-    const {project} = session.dispatch([addClient, {...addClient, newId:"second"}], 0);
+  it("creates a linked neighbor, chooses a free position, and undoes the whole edit", async () => {
+    const {session,revision} = await withDiagram();
+    const {project} = session.dispatch([addClient, {...addClient, newId:"second"}], revision);
     const page = project.diagrams[0];
     expect(page.blocks).toHaveLength(10);
     expect(page.links).toHaveLength(9);
@@ -22,11 +22,11 @@ describe("document session with in-memory files", () => {
   });
 
   it("round-trips nested systems in one JSON document and accepts the latest saved version", async () => {
-    const {session,disk} = memory();
+    const {session,disk,revision} = await withDiagram();
     const next = session.dispatch([rename,
       {type:"system", diagram:"local-engine", block:"core", child:"api"},
       {type:"add",diagram:"api",block:{id:"auth",label:"Auth",x:10,y:20,color:"sand"}},
-    ],0);
+    ],revision);
     const saved = await session.action("save");
     expect(saved.dirty).toBe(false);
     expect(JSON.parse(disk.contents)).toEqual(next.project);
@@ -40,13 +40,13 @@ describe("document session with in-memory files", () => {
   });
 
   it("retains edits on cancellation, invalid input and a failed write", async () => {
-    const {session,disk} = memory();
-    const current = session.dispatch([addClient],0);
+    const {session,disk,revision} = await withDiagram();
+    const current = session.dispatch([addClient],revision);
     disk.discard = false;
     expect(await session.action("new")).toEqual(current);
     disk.discard = true;
     disk.cancel = true;
-    expect(await session.action("save")).toEqual(current);
+    expect(await session.action("saveAs")).toEqual(current);
     disk.cancel = false;
     disk.contents = "broken";
     await expect(session.action("open")).rejects.toThrow("valid LyraDraw");
@@ -56,11 +56,11 @@ describe("document session with in-memory files", () => {
   });
 
   it("rejects duplicate IDs, broken links and hierarchy cycles without partial changes", async () => {
-    const {session, disk} = memory();
+    const {session, disk,revision} = await withDiagram();
     const before = session.snapshot();
-    expect(() => session.dispatch([rename,addClient,addClient],0)).toThrow();
+    expect(() => session.dispatch([rename,addClient,addClient],revision)).toThrow();
     expect(() => session.dispatch([rename,{type:"connect",diagram:"overview",
-      link:{id:"bad",from:"desktop",to:"missing",fromSide:"right",toSide:"left"}}],0)).toThrow();
+      link:{id:"bad",from:"desktop",to:"missing",fromSide:"right",toSide:"left"}}],revision)).toThrow();
     const corrupted = structuredClone(before.project);
     corrupted.diagrams[0].blocks[0].system = corrupted.root;
     disk.contents = JSON.stringify(corrupted);
@@ -69,11 +69,11 @@ describe("document session with in-memory files", () => {
   });
 
   it("moves either arrow endpoint in place and undoes each move separately", async () => {
-    const {session} = memory();
+    const {session,revision} = await withDiagram();
     const original = session.snapshot().project;
     const first = original.diagrams[0].links[0];
     const move: Command = {type:"reconnect", diagram:"overview", link:first.id, end:"to", block:"local", side:"top"};
-    const moved = session.dispatch([move], 0);
+    const moved = session.dispatch([move], revision);
     expect(moved.project.diagrams[0].links).toEqual([{...first, to:"local"}, ...original.diagrams[0].links.slice(1)]);
     const second = session.dispatch([{...move, end:"from", block:"web", side:"bottom"}], moved.revision);
     expect(second.project.diagrams[0].links[0]).toEqual({...first, from:"web", fromSide:"bottom", to:"local"});
@@ -82,23 +82,23 @@ describe("document session with in-memory files", () => {
     expect((await session.action("redo")).project).toEqual(moved.project);
   });
 
-  it("rejects duplicate, self and missing connections without losing the original arrow", () => {
-    const {session} = memory();
+  it("rejects duplicate, self and missing connections without losing the original arrow", async () => {
+    const {session,revision} = await withDiagram();
     const before = session.snapshot();
     const move: Command = {type:"reconnect", diagram:"overview", link:"desktop-editor", end:"from", block:"web", side:"right"};
-    expect(() => session.dispatch([move], 0)).toThrow("already connected");
-    expect(() => session.dispatch([{...move, block:"editor"}], 0)).toThrow("Invalid arrow endpoints");
-    expect(() => session.dispatch([{...move, block:"missing"}], 0)).toThrow("Invalid arrow endpoints");
-    expect(() => session.dispatch([{...move, link:"missing"}], 0)).toThrow("Arrow not found");
+    expect(() => session.dispatch([move], revision)).toThrow("already connected");
+    expect(() => session.dispatch([{...move, block:"editor"}], revision)).toThrow("Invalid arrow endpoints");
+    expect(() => session.dispatch([{...move, block:"missing"}], revision)).toThrow("Invalid arrow endpoints");
+    expect(() => session.dispatch([{...move, link:"missing"}], revision)).toThrow("Arrow not found");
     expect(session.snapshot()).toEqual(before);
   });
 
   it("deletes only the subsystem tree and preserves the parent block, arrows and sibling system", async () => {
-    const {session} = memory();
+    const {session,revision} = await withDiagram();
     const before = session.dispatch([
       {type:"system", diagram:"local-engine", block:"core", child:"api"},
       {type:"add", diagram:"api", block:{id:"auth",label:"Auth",x:10,y:20,color:"sand"}},
-    ], 0);
+    ], revision);
     const op: Command = {type:"deleteSubsystem", diagram:"overview", block:"engine"};
     const next = session.dispatch([op], before.revision);
     const expected = structuredClone(before.project);
@@ -111,9 +111,9 @@ describe("document session with in-memory files", () => {
   });
 
   it("removes a system and incident arrows with its children and restores them on undo",async () => {
-    const {session} = memory();
+    const {session,revision} = await withDiagram();
     const original = session.snapshot().project;
-    const next = session.dispatch([{type:"remove",diagram:"overview",block:"engine"}],0);
+    const next = session.dispatch([{type:"remove",diagram:"overview",block:"engine"}],revision);
     expect(next.project.diagrams).toHaveLength(2);
     expect(next.project.diagrams[0].links).toHaveLength(6);
     expect((await session.action("undo")).project).toEqual(original);
@@ -123,7 +123,7 @@ describe("document session with in-memory files", () => {
 describe("MCP client and editor share one session", () => {
   for (const writable of [true, false]) {
     it(writable ? "publishes atomic agent edits, rejects stale writes and supports UI undo" : "only exposes reading with read access", async () => {
-      const {session,bridge} = memory();
+      const {session,bridge} = await withDiagram();
       const server = createMcp(session,writable);
       const client = new Client({name:"test",version:"1.0.0"});
       const [local,remote] = InMemoryTransport.createLinkedPair();

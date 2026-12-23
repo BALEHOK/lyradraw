@@ -1,6 +1,8 @@
 # Using LyraDraw
 
-Open the **LyraDraw** menu for a new project, a JSON file or the architecture example.
+LyraDraw starts with a blank diagram. Use the **LyraDraw** menu or the macOS **File** menu to open a JSON file or create a new project. The [architecture diagram](../diagrams/lyradraw.json) opens and saves like any other project.
+
+**Open Recent** lists the last ten files opened or saved on this Mac, newest first. Choose a file to read its current contents from disk. **Clear Recent** removes the history without deleting files.
 
 - Double-click the canvas to add a block. Type its name and press Enter.
 - Hover over a block. Click a side arrow to add a neighbor or drag it to an existing block.

@@ -10,8 +10,8 @@ export interface FilePort {
 
 export function jsonFiles(port: FilePort): ProjectFiles {
   return {
-    async open() {
-      const path = await port.chooseOpen();
+    async open(recentPath) {
+      const path = recentPath ?? await port.chooseOpen();
       if (!path) return;
       const raw = await port.read(path);
       try {

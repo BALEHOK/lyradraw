@@ -1,12 +1,5 @@
 import { type Block, type Link, type Project, projectSchema } from "../contracts/model";
 
-export function blank(): Project {
-  return {
-    version: 1, id: crypto.randomUUID(), title: "Untitled diagram", root: "overview",
-    diagrams: [{ id: "overview", blocks: [], links: [] }],
-  };
-}
-
 function block(id: string, label: string, x: number, y: number, color: Block["color"],
                icon: Block["icon"], detail: string, system?: string, dashed = false): Block {
   return { id, label, x, y, color, icon, detail, system, dashed };
@@ -15,9 +8,9 @@ function arrow(from: string, to: string, fromSide: Link["fromSide"] = "right", t
   return { id: from + "-" + to, from, to, fromSide, toSide };
 }
 
-export function example(): Project {
+export function fixture(): Project {
   return projectSchema.parse({
-    ...blank(), title: "LyraDraw architecture",
+    version: 1, id: crypto.randomUUID(), root: "overview", title: "LyraDraw architecture",
     diagrams: [
       {
         id: "overview",

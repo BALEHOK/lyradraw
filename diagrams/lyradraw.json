@@ -1,0 +1,282 @@
+{
+  "version": 1,
+  "id": "4b1c6e1b-8311-4f4f-b29f-7e59fda9f726",
+  "title": "LyraDraw architecture",
+  "root": "overview",
+  "diagrams": [
+    {
+      "id": "overview",
+      "blocks": [
+        {
+          "id": "desktop",
+          "label": "Desktop",
+          "x": 0,
+          "y": 0,
+          "color": "sky",
+          "detail": "Electron",
+          "icon": "monitor",
+          "dashed": false
+        },
+        {
+          "id": "web",
+          "label": "Web",
+          "x": 0,
+          "y": 360,
+          "color": "paper",
+          "detail": "Browser · Future",
+          "icon": "globe",
+          "dashed": true
+        },
+        {
+          "id": "editor",
+          "label": "Shared editor",
+          "x": 310,
+          "y": 180,
+          "color": "lilac",
+          "detail": "React + React Flow",
+          "icon": "editor",
+          "dashed": false
+        },
+        {
+          "id": "session",
+          "label": "Document session",
+          "x": 620,
+          "y": 180,
+          "color": "sand",
+          "detail": "Commands + history",
+          "icon": "layers",
+          "dashed": false
+        },
+        {
+          "id": "local",
+          "label": "Local session",
+          "x": 930,
+          "y": 0,
+          "color": "mint",
+          "detail": "Electron IPC",
+          "icon": "local",
+          "dashed": false
+        },
+        {
+          "id": "hosted",
+          "label": "Hosted session",
+          "x": 930,
+          "y": 360,
+          "color": "paper",
+          "detail": "HTTP + WebSocket · Future",
+          "icon": "cloud",
+          "dashed": true
+        },
+        {
+          "id": "engine",
+          "label": "Diagram engine",
+          "x": 1240,
+          "y": 0,
+          "color": "rose",
+          "detail": "Local MCP + JSON files",
+          "system": "local-engine",
+          "icon": "engine",
+          "dashed": false
+        },
+        {
+          "id": "server",
+          "label": "Diagram engine",
+          "x": 1240,
+          "y": 360,
+          "color": "paper",
+          "detail": "Hosted MCP + storage",
+          "system": "hosted-engine",
+          "icon": "engine",
+          "dashed": true
+        }
+      ],
+      "links": [
+        {
+          "id": "desktop-editor",
+          "from": "desktop",
+          "to": "editor",
+          "fromSide": "right",
+          "toSide": "top"
+        },
+        {
+          "id": "web-editor",
+          "from": "web",
+          "to": "editor",
+          "fromSide": "right",
+          "toSide": "bottom"
+        },
+        {
+          "id": "editor-session",
+          "from": "editor",
+          "to": "session",
+          "fromSide": "right",
+          "toSide": "left"
+        },
+        {
+          "id": "session-local",
+          "from": "session",
+          "to": "local",
+          "fromSide": "top",
+          "toSide": "left"
+        },
+        {
+          "id": "session-hosted",
+          "from": "session",
+          "to": "hosted",
+          "fromSide": "bottom",
+          "toSide": "left"
+        },
+        {
+          "id": "local-engine",
+          "from": "local",
+          "to": "engine",
+          "fromSide": "right",
+          "toSide": "left"
+        },
+        {
+          "id": "hosted-server",
+          "from": "hosted",
+          "to": "server",
+          "fromSide": "right",
+          "toSide": "left"
+        }
+      ]
+    },
+    {
+      "id": "local-engine",
+      "blocks": [
+        {
+          "id": "mcp",
+          "label": "Local MCP",
+          "x": 0,
+          "y": 116,
+          "color": "lilac",
+          "detail": "Agent tools",
+          "icon": "cable",
+          "dashed": false
+        },
+        {
+          "id": "session",
+          "label": "Session",
+          "x": 316,
+          "y": 116,
+          "color": "mint",
+          "detail": "Commands + history",
+          "icon": "layers",
+          "dashed": false
+        },
+        {
+          "id": "core",
+          "label": "Diagram core",
+          "x": 632,
+          "y": 0,
+          "color": "rose",
+          "detail": "Blocks + arrows",
+          "icon": "engine",
+          "dashed": false
+        },
+        {
+          "id": "storage",
+          "label": "JSON files",
+          "x": 632,
+          "y": 232,
+          "color": "sky",
+          "detail": "Project data",
+          "icon": "file",
+          "dashed": false
+        }
+      ],
+      "links": [
+        {
+          "id": "mcp-session",
+          "from": "mcp",
+          "to": "session",
+          "fromSide": "right",
+          "toSide": "left"
+        },
+        {
+          "id": "session-core",
+          "from": "session",
+          "to": "core",
+          "fromSide": "top",
+          "toSide": "left"
+        },
+        {
+          "id": "session-storage",
+          "from": "session",
+          "to": "storage",
+          "fromSide": "bottom",
+          "toSide": "left"
+        }
+      ]
+    },
+    {
+      "id": "hosted-engine",
+      "blocks": [
+        {
+          "id": "mcp",
+          "label": "Hosted MCP",
+          "x": 0,
+          "y": 116,
+          "color": "lilac",
+          "detail": "Agent tools",
+          "icon": "cable",
+          "dashed": false
+        },
+        {
+          "id": "session",
+          "label": "Session",
+          "x": 316,
+          "y": 116,
+          "color": "mint",
+          "detail": "Commands + history",
+          "icon": "layers",
+          "dashed": false
+        },
+        {
+          "id": "core",
+          "label": "Diagram core",
+          "x": 632,
+          "y": 0,
+          "color": "rose",
+          "detail": "Blocks + arrows",
+          "icon": "engine",
+          "dashed": false
+        },
+        {
+          "id": "storage",
+          "label": "Server storage",
+          "x": 632,
+          "y": 232,
+          "color": "sky",
+          "detail": "Project data",
+          "icon": "file",
+          "dashed": false
+        }
+      ],
+      "links": [
+        {
+          "id": "mcp-session",
+          "from": "mcp",
+          "to": "session",
+          "fromSide": "right",
+          "toSide": "left"
+        },
+        {
+          "id": "session-core",
+          "from": "session",
+          "to": "core",
+          "fromSide": "top",
+          "toSide": "left"
+        },
+        {
+          "id": "session-storage",
+          "from": "session",
+          "to": "storage",
+          "fromSide": "bottom",
+          "toSide": "left"
+        }
+      ]
+    }
+  ]
+}

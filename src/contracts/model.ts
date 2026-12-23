@@ -83,6 +83,7 @@ export interface Snapshot {
   canUndo: boolean;
   canRedo: boolean;
   fileName?: string;
+  recentFiles: readonly string[];
 }
 export interface DocumentSession {
   snapshot(): Snapshot;
@@ -90,11 +91,12 @@ export interface DocumentSession {
   subscribe(listener: (state: Snapshot) => void): () => void;
 }
 export interface ProjectFiles {
-  open(): Promise<{ path: string; project: Project } | undefined>;
+  open(path?: string): Promise<{ path: string; project: Project } | undefined>;
   save(project: Project, path?: string): Promise<string | undefined>;
   confirmDiscard(): Promise<boolean>;
 }
-export type Action = "new" | "example" | "open" | "save" | "saveAs" | "undo" | "redo";
+export type Action = "new" | "open" | "save" | "saveAs" | "undo" | "redo" | "clearRecent"
+  | { type: "openRecent"; path: string };
 export type Access = "off" | "read" | "edit";
 export type McpStatus = { access: "off" } | { access: "read" | "edit"; url: string; token: string };
 export interface EditorBridge {

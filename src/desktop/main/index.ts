@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, type IpcMainInvokeEvent } from "electron";
-import { join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { readFile, writeFile } from "node:fs/promises";
 import { Session } from "../../session/session";
@@ -11,6 +12,32 @@ app.setName("LyraDraw");
 const page = join(__dirname, "renderer/index.html");
 const agent = new AgentEndpoint();
 let main: BrowserWindow | undefined;
+let recentFiles: readonly string[] = [];
+const historyPath = () => join(app.getPath("userData"), "recent-files.json");
+
+function loadHistory(): string[] {
+  try {
+    const data: unknown = JSON.parse(readFileSync(historyPath(), "utf8"));
+    if (Array.isArray(data)) {
+      const paths = data.filter((path): path is string => typeof path === "string" && isAbsolute(path));
+      return [...new Set(paths)].slice(0, 10);
+    }
+  } catch { /* A missing or unreadable history should not prevent launch. */ }
+  return [];
+}
+
+function updateHistory(paths: readonly string[]) {
+  recentFiles = paths;
+  installMenu();
+  const path = historyPath();
+  try {
+    writeFileSync(path + ".tmp", JSON.stringify(paths), {mode:0o600});
+    renameSync(path + ".tmp", path);
+  } catch (error) {
+    console.warn("Could not save recent files", error);
+  }
+}
+
 const filters = [{ name: "LyraDraw project", extensions: ["json"] }];
 const files = jsonFiles({
   async chooseOpen() {
@@ -21,7 +48,14 @@ const files = jsonFiles({
     const result = await dialog.showSaveDialog(main!, { defaultPath, filters });
     return result.filePath;
   },
-  read: path => readFile(path, "utf8"),
+  async read(path) {
+    try { return await readFile(path, "utf8"); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT")
+        throw new Error(`File not found. “${basename(path)}” may have been moved or deleted.`);
+      throw error;
+    }
+  },
   write: (path, contents) => writeFile(path, contents, "utf8"),
   async confirmDiscard() {
     return dialog.showMessageBoxSync(main!, {
@@ -39,7 +73,7 @@ function createWindow() {
     webPreferences: { preload: join(__dirname, "preload.cjs"), nodeIntegration: false, contextIsolation: true, sandbox: true },
   });
   main = win;
-  const session = new Session(files, () => agent.stop());
+  const session = new Session(files, () => agent.stop(), recentFiles);
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", event => event.preventDefault());
   const channels: string[] = [];
@@ -57,6 +91,7 @@ function createWindow() {
   handle("mcp", (access?: Access) => agent.configure(session, access));
   session.subscribe(state => {
     if (win.isDestroyed()) return;
+    if (state.recentFiles !== recentFiles) updateHistory(state.recentFiles);
     win.setDocumentEdited(state.dirty);
     win.setTitle(state.project.title + " — LyraDraw");
     win.webContents.send("snapshot", state);
@@ -81,7 +116,7 @@ function createWindow() {
   void win.loadFile(page);
 }
 
-app.whenReady().then(() => {
+function installMenu() {
   const fileItem = (action: Action, label: string, accelerator?: string) => ({
     label, accelerator, click: () => main?.webContents.send("menu-action", action),
   });
@@ -90,7 +125,15 @@ app.whenReady().then(() => {
     { label: "File", submenu: [
       fileItem("new", "New Project", "CmdOrCtrl+N"),
       fileItem("open", "Open…", "CmdOrCtrl+O"),
-      fileItem("example", "Open LyraDraw Example"),
+      { label: "Open Recent", enabled: !!recentFiles.length, submenu: [
+        ...recentFiles.map(path => {
+          const name = basename(path);
+          const duplicate = recentFiles.some(other => other !== path && basename(other) === name);
+          return fileItem({type:"openRecent", path}, duplicate ? name + " — " + dirname(path) : name);
+        }),
+        { type:"separator" },
+        fileItem("clearRecent", "Clear Recent"),
+      ] },
       { type: "separator" },
       fileItem("save", "Save", "CmdOrCtrl+S"),
       fileItem("saveAs", "Save As…", "CmdOrCtrl+Shift+S"),
@@ -99,6 +142,11 @@ app.whenReady().then(() => {
     ] },
     { role: "editMenu" }, { role: "windowMenu" },
   ]));
+}
+
+app.whenReady().then(() => {
+  recentFiles = loadHistory();
+  installMenu();
   createWindow();
   app.on("activate", () => { if (!main) createWindow(); });
 });

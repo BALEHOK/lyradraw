@@ -51,7 +51,12 @@ footer { bottom:20px; left:20px; gap:10px }
 .desktop .file-menu,.desktop .rename { left:92px; top:66px }
 .file-menu { display:grid; width:224px; gap:2px; padding:7px }
 .file-menu button { justify-content:flex-start; gap:10px }
-.file-menu button:last-child { color:var(--accent) }
+.recent-menu { width:min(345px, calc(100vw - 40px)); max-height:calc(100dvh - 95px); overflow:auto; grid-auto-rows:max-content }
+.recent-menu button { min-width:0; padding:8px 9px; text-align:left }
+.recent-menu button:first-child { color:var(--accent); font-weight:620 }
+.recent-menu button:last-child { color:#606072; border-top:1px solid var(--edge); margin-top:4px }
+.recent-menu span,.recent-menu small { display:block; overflow:hidden; text-overflow:ellipsis }
+.recent-menu small { margin-top:2px; color:#706f80; font-size:11px; direction:rtl }
 .rename label { display:block; font-size:12px; margin-bottom:8px }
 .rename input { width:240px; height:34px; padding:6px; border:1px solid var(--edge); border-radius:6px }
 .row { gap:9px }
