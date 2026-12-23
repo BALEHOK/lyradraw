@@ -12,7 +12,7 @@ import { HEIGHT, WIDTH, offsets, sides, type Block, type Side } from "../contrac
 export const palette = {
   paper: "#fffefa", lilac: "#e7dfff", sky: "#dceeff", mint: "#d5f5e6", sand: "#fff0be", rose: "#ffdfd9",
 };
-const icons = { monitor: Monitor, globe: Globe, editor: PenTool, layers: Layers, local: HardDrive,
+export const blockIcons = { monitor: Monitor, globe: Globe, editor: PenTool, layers: Layers, local: HardDrive,
   cloud: Cloud, engine: Cpu, file: FileJson, cable: Cable };
 const generator = rough.generator();
 const seed = (key: string) => [...key].reduce((v, char) => (v * 31 + char.charCodeAt(0)) % 2147483647, 31);
@@ -25,6 +25,7 @@ export const Interaction = createContext<{
   start: (event: PointerEvent, block: Block, side: Side) => void;
   finish: (block: Block, text?: string) => void;
   select: (block: Block) => void;
+  open: (system: string) => void;
 } | null>(null);
 
 function LabelEditor({ block }: { block: Block }) {
@@ -52,7 +53,7 @@ export function SketchBlock({ data: b, selected }: NodeProps<SketchNode>) {
     roughness: 0.82, bowing: 1.35, fill: palette[b.color], fillStyle: "solid",
     disableMultiStroke: b.dashed,
   })), [b.id, b.dashed, b.color]);
-  const Icon = b.icon ? icons[b.icon] : b.system ? Boxes : null;
+  const Icon = b.icon ? blockIcons[b.icon] : b.system ? Boxes : null;
   const editing = interaction.editing === b.id;
   return <div data-block={b.id} data-system={b.system} data-color={b.color}
     className={`block ${selected ? "chosen" : ""} ${interaction.target === b.id ? "drop" : ""} ${b.dashed ? "future" : ""}`}>
@@ -64,7 +65,8 @@ export function SketchBlock({ data: b, selected }: NodeProps<SketchNode>) {
       fontSize: b.label.length > 38 ? 14 : b.label.length > 19 ? 18 : b.label.length > 13 ? 21 : 24,
     }}>{b.label}</div>}
     {b.detail && <div className="block-detail" title={b.detail}>{b.detail}</div>}
-    {b.system && <span className="system-mark" title="Open subsystem"><SquareStack size={16}/></span>}
+    {b.system && <button className="system-mark nodrag nopan" title="Open subsystem" aria-label={`Open subsystem of ${b.label}`}
+      onClick={e => { e.stopPropagation(); interaction.open(b.system!); }}><SquareStack size={16}/></button>}
     {!editing && <button className="inspect nodrag nopan" aria-label={`Edit ${b.label}`} title="Block options"
       onClick={e => { e.stopPropagation(); interaction.select(b); }}><Pencil size={14}/></button>}
     {sides.map((side, i) => <div key={side}>

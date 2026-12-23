@@ -7,11 +7,12 @@ import { createStore, useStore } from "zustand";
 import {
   ChevronDown, ChevronRight, ArrowLeft, MousePointer2, MoveUpRight, Square, Hand, SquareStack,
   Undo2, Redo2, Maximize, Minus, Plus, HelpCircle, FolderOpen, FilePlus2, Save, SaveAll, FilePenLine,
-  History, FileJson, Cable, Trash2, Pencil, X, Check, ArrowUpRight, CornerDownRight,
+  History, FileJson, Cable, Trash2, Pencil, X, Check, CornerDownRight, Ban, Boxes, Shapes, SquareDashed,
 } from "lucide-react";
-import { WIDTH, HEIGHT, colors, offsets, type Block, type Side, type Action, type Command, type EditorBridge,
+import { WIDTH, HEIGHT, colors, icons, offsets, type Block, type Side, type Action, type Command, type EditorBridge,
   type Snapshot, type McpStatus, type Diagram, type Access } from "../contracts/model";
-import { SketchBlock, SketchArrow, Interaction, palette, type SketchNode } from "./Sketch";
+import { SketchBlock, SketchArrow, Interaction, palette, blockIcons, type SketchNode } from "./Sketch";
+import { copyBlocks, readBlocks, pasteBounds } from "./clipboard";
 import { AgentPanel } from "./AgentPanel";
 import "@xyflow/react/dist/style.css";
 import "@fontsource/handlee/latin-400.css";
@@ -28,14 +29,14 @@ const tools = [
 type Tool = typeof tools[number][0];
 interface ViewState {
   tool: Tool;
-  selected?: string;
+  selected: Set<string>;
   link?: string;
   editing?: string;
   source?: string;
 }
-type Menu = "file" | "recent" | "help" | "agent" | "rename" | undefined;
+type Menu = "file" | "recent" | "help" | "agent" | "rename" | "icons" | undefined;
 type Crumb = { id: string; label: string; owner?: Block };
-const reset: ViewState = { tool: "select", selected: undefined, link: undefined, editing: undefined, source: undefined };
+const reset: ViewState = { tool: "select", selected: new Set(), link: undefined, editing: undefined, source: undefined };
 const fitOptions = { padding: 0.11, maxZoom: 1.2, minZoom: 0.1 };
 const message = (err: unknown) => String(err instanceof Error ? err.message : err).replace(/^Error invoking remote method '[^']+': Error: /, "").split("\n")[0];
 
@@ -87,13 +88,15 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
   const [menu, setMenu] = useState<Menu>();
   const [mcp, setMcp] = useState<McpStatus>({ access: "off" });
   const [toast, setToast] = useState("");
-  const [drag, setDrag] = useState<{ id: string; position: XYPosition }>();
+  const [drag, setDrag] = useState<Map<string, XYPosition>>();
   const [wire, setWire] = useState<{ start: XYPosition; end: XYPosition; target?: string; movingLink?: string }>();
   const [title, setTitle] = useState(project.title);
   const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const cancelWire = useRef<() => void>(undefined);
   const blocks = useMemo(() => new Map(diagram.blocks.map(b => [b.id, b])), [diagram]);
-  const active = selected ? blocks.get(selected) : undefined;
+  const selection = diagram.blocks.filter(b => selected.has(b.id));
+  const active = selection.length === 1 ? selection[0] : undefined;
+  const CurrentIcon = active?.icon ? blockIcons[active.icon] : active?.system ? Boxes : Shapes;
   const arrow = link ? diagram.links.find(l => l.id === link) : undefined;
   const owner = crumbs.at(-1)?.owner;
   const trail = crumbs.slice(1).map(c => c.id);
@@ -145,20 +148,28 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
     update({ ...reset, tool });
   }
   function selectBlock(block: Block) {
-    update({ ...reset, selected: block.id });
+    update({ ...reset, selected: new Set([block.id]) });
   }
   function editBlock(id: string) {
-    update({ ...reset, selected: id, editing: id });
+    update({ ...reset, selected: new Set([id]), editing: id });
+  }
+  function styleBlock<K extends "color" | "icon" | "dashed">(key: K, value: Block[K]) {
+    setMenu(undefined);
+    if (!active || active[key] === value || (key === "dashed" && !active.dashed && !value)) return;
+    void dispatch({type:"update", diagram:diagram.id, block:active.id, patch:{[key]:value}});
   }
   function finish(block: Block, label?: string) {
     update({ editing: undefined });
     if (label && label !== block.label) void dispatch({ type: "update", diagram: diagram.id, block: block.id, patch: { label } });
   }
-  function reveal(block: Block) {
-    const min = flow.flowToScreenPosition({ x: block.x, y: block.y });
-    const max = flow.flowToScreenPosition({ x: block.x + WIDTH, y: block.y + HEIGHT });
-    if (min.x < 42 || min.y < 100 || max.x > window.innerWidth - 42 || max.y > window.innerHeight - 115)
-      void flow.setCenter(block.x + WIDTH / 2, block.y + HEIGHT / 2, { zoom, duration: 200 });
+  function reveal({ x, y, width = WIDTH, height = HEIGHT }: XYPosition & {width?: number; height?: number}) {
+    const min = flow.flowToScreenPosition({ x, y });
+    const max = flow.flowToScreenPosition({ x: x + width, y: y + height });
+    const margin = trail.length ? 140 : 120;
+    if (min.x < 42 || min.y < margin || max.x > innerWidth - 42 || max.y > innerHeight - margin) {
+      const fit = Math.min(zoom, (innerWidth - 84) / width, (innerHeight - 2 * margin) / height);
+      void flow.setCenter(x + width / 2, y + height / 2, { zoom: Math.max(0.1, fit), duration: 200 });
+    }
   }
   async function add(point: XYPosition, system = false) {
     const id = crypto.randomUUID();
@@ -250,11 +261,26 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
     const next = await dispatch({ type:"deleteSubsystem", diagram:parentId, block:block.id });
     if (next && parentId !== diagram.id) navigate(trail.slice(0, -1));
   }
-  async function remove() {
-    if (active?.system && !window.confirm("Remove this system and all its contents? You can undo this change.")) return;
-    if (active) await dispatch({ type: "remove", diagram: diagram.id, block: active.id });
+  async function remove(cut = false) {
+    if (!cut && selection.some(b => b.system) &&
+      !window.confirm("Remove the selected blocks and all their subsystem contents? You can undo this change.")) return;
+    if (selection.length) {
+      if (!await dispatch({ type: "remove", diagram: diagram.id, block: selection.map(b => b.id) })) return;
+    }
     else if (link) await dispatch({ type: "disconnect", diagram: diagram.id, link });
     update(reset);
+  }
+  async function paste(data: DataTransfer) {
+    const copied = readBlocks(data);
+    if (!copied) return;
+    const { fragment, root } = copied;
+    const center = flow.screenToFlowPosition({ x: innerWidth / 2, y: innerHeight / 2 });
+    const bounds = pasteBounds(diagram, root, center);
+    const next = await dispatch({ type:"paste", diagram:diagram.id, fragment, x:bounds.x, y:bounds.y });
+    if (!next) return;
+    const added = next.project.diagrams.find(d => d.id === diagram.id)!.blocks.slice(diagram.blocks.length);
+    update({ ...reset, selected: new Set(added.map(b => b.id)) });
+    reveal(bounds);
   }
   function blockClick(block: Block, shift: boolean) {
     if (editing || tool === "pan") return;
@@ -262,8 +288,11 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
       const other = source && blocks.get(source);
       if (other) connect(other, block);
       else update({ source: block.id });
-    } else if (block.system && !shift) enter([...trail, block.system]);
-    else selectBlock(block);
+    } else if (shift) {
+      const ids = new Set(selected);
+      if (!ids.delete(block.id)) ids.add(block.id);
+      update({ ...reset, selected: ids });
+    } else selectBlock(block);
   }
   function chooseFile(op: Action | "rename" | "recent") {
     if (op === "recent") { setMenu("recent"); return; }
@@ -277,15 +306,35 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
     });
   });
   useEffect(() => {
+    function clipboard(e: ClipboardEvent) {
+      if (!e.clipboardData || e.defaultPrevented || editing ||
+        (e.target instanceof Element && e.target.closest("input,textarea,[contenteditable]"))) return;
+      if (e.type === "paste") {
+        e.preventDefault();
+        void paste(e.clipboardData).catch(() => notify("Could not paste these blocks."));
+      } else if (selection.length) {
+        e.preventDefault();
+        copyBlocks(e.clipboardData, project, diagram, selected);
+        if (e.type === "cut") void remove(true);
+      }
+    }
+    const events = ["copy", "cut", "paste"] as const;
+    for (const name of events) window.addEventListener(name, clipboard);
+    return () => { for (const name of events) window.removeEventListener(name, clipboard); };
+  });
+  useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === "Enter" && e.target instanceof HTMLButtonElement) return;
       const k = e.key.toLowerCase();
       if (e.metaKey || e.ctrlKey) {
         const cmd = ({ s: e.shiftKey ? "saveAs" : "save", o: "open", n: "new", z: e.shiftKey ? "redo" : "undo" } as const)[k as "s"|"o"|"n"|"z"];
-        if (cmd && (!bridge.onAction || k === "z")) { e.preventDefault(); void action(cmd); }
+        if (k === "a") { e.preventDefault(); update({ ...reset, selected: new Set(blocks.keys()) }); }
+        else if (cmd && (!bridge.onAction || k === "z")) { e.preventDefault(); void action(cmd); }
         return;
       }
-      if (e.key === "Escape") { cancelWire.current?.(); selectTool("select"); }
+      if (e.key === "Escape" && menu === "icons") setMenu(undefined);
+      else if (e.key === "Escape") { cancelWire.current?.(); selectTool("select"); }
       else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); void remove(); }
       else if ((e.key === "Enter" || e.key === "F2") && active) editBlock(active.id);
       else if (e.key === "0") void flow.fitView(fitOptions);
@@ -301,8 +350,8 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
   });
   const nodes: SketchNode[] = diagram.blocks.map(b => ({
     type: "sketch", id: b.id, data: b, width: WIDTH, height: HEIGHT,
-    position: b.id === drag?.id ? drag.position : { x: b.x, y: b.y },
-    selected: selected === b.id || source === b.id, ariaLabel: b.label,
+    position: drag?.get(b.id) ?? { x: b.x, y: b.y },
+    selected: selected.has(b.id) || source === b.id, ariaLabel: b.label,
   }));
   const edges = diagram.links.map(l => ({
     type: "sketch", id: l.id, source: l.from, target: l.to, sourceHandle: l.fromSide, targetHandle: l.toSide,
@@ -314,7 +363,8 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
     tool === "pan" ? "Drag to pan · V to select" : "";
 
   return <main className={`workspace tool-${tool} ${desktop ? "desktop" : ""}`}>
-    <Interaction.Provider value={{ editing, target: wire?.target, start, finish, select: selectBlock }}>
+    <Interaction.Provider value={{ editing, target: wire?.target, start, finish, select: selectBlock,
+      open: system => enter([...trail, system]) }}>
       <ReactFlow<SketchNode> nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         defaultViewport={viewport} fitView={fitOnOpen} fitViewOptions={fitOptions}
         minZoom={0.1} maxZoom={2.5} nodesDraggable={tool === "select"} nodesConnectable={false}
@@ -323,13 +373,13 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
         onMoveEnd={(_, view) => remember(view)}
         onNodeClick={(e, n) => blockClick(n.data, e.shiftKey)}
         onNodeContextMenu={(e,n) => { e.preventDefault(); selectBlock(n.data); }}
-        onNodeDoubleClick={(_, n) => { if (!n.data.system) editBlock(n.id); }}
-        onNodeDragStart={(_, n) => selectBlock(n.data)}
-        onNodeDrag={(_, n) => setDrag({ id: n.id, position: n.position })}
-        onNodeDragStop={(_, n) => {
+        onNodeDoubleClick={(_, n) => { if (tool === "select") editBlock(n.id); }}
+        onNodeDragStart={(_, n) => { if (!selected.has(n.id)) selectBlock(n.data); }}
+        onNodeDrag={(_, __, nodes) => setDrag(new Map(nodes.map(n => [n.id, n.position])))}
+        onNodeDragStop={(_, n, nodes) => {
           setDrag(undefined);
-          void dispatch({ type: "update", diagram: diagram.id, block: n.id,
-            patch: { x: Math.round(n.position.x), y: Math.round(n.position.y) } });
+          const dx = Math.round(n.position.x - n.data.x), dy = Math.round(n.position.y - n.data.y);
+          if (dx || dy) void dispatch({ type: "move", diagram: diagram.id, block: nodes.map(b => b.id), dx, dy });
         }}
         onEdgeClick={(_, e) => update({ ...reset, link: e.id })}
         onPaneClick={e => {
@@ -439,21 +489,45 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
     </footer>
     {active && !editing && <div className="island format" role="toolbar" aria-label="Block options">
       {colors.map(c => <button className="swatch" key={c} aria-label={c} aria-pressed={active.color === c}
-        onClick={() => dispatch({type:"update", diagram:diagram.id, block:active.id, patch:{color:c}})}>
+        onClick={() => styleBlock("color", c)}>
         <span style={{background:palette[c]}}>{active.color === c && <Check size={13}/>}</span></button>)}
       <i/>
+      <div className="icon-picker">
+        <button data-menu aria-label="Block icon" title="Block icon" aria-expanded={menu === "icons"}
+          onClick={() => setMenu(menu === "icons" ? undefined : "icons")}><CurrentIcon size={17}/><ChevronDown size={13}/></button>
+        {menu === "icons" && <div className="panel icon-grid" role="group" aria-label="Choose block icon">
+          <button aria-pressed={!active.icon} title={active.system ? "Default system icon" : "No icon"}
+            aria-label={active.system ? "Default system icon" : "No icon"} onClick={() => styleBlock("icon", undefined)}>
+            {active.system ? <Boxes size={18}/> : <Ban size={18}/>}
+          </button>
+          {icons.map(name => {
+            const Icon = blockIcons[name];
+            const label = name[0].toUpperCase() + name.slice(1);
+            return <button key={name} aria-label={label} title={label} aria-pressed={active.icon === name}
+              onClick={() => styleBlock("icon", name)}><Icon size={18}/></button>;
+          })}
+        </div>}
+      </div>
+      <button aria-label="Solid border" title="Solid border" aria-pressed={!active.dashed}
+        onClick={() => styleBlock("dashed", false)}><Square size={17}/></button>
+      <button aria-label="Dashed border" title="Dashed border" aria-pressed={!!active.dashed}
+        onClick={() => styleBlock("dashed", true)}><SquareDashed size={17}/></button>
+      <i/>
       <button aria-label="Edit label" title="Edit label" onClick={() => editBlock(active.id)}><Pencil size={17}/></button>
-      {active.system ? <>
-        <button title="Enter system" aria-label="Enter system" onClick={() => enter([...trail,active.system!])}><ArrowUpRight size={17}/></button>
+      {active.system ?
         <button className="danger" onClick={() => deleteSubsystem(active, diagram.id)}><SquareStack size={16}/>Delete subsystem</button>
-      </> : <button title="Mark as system" onClick={() =>
+      : <button title="Mark as system" onClick={() =>
         dispatch({type:"system", diagram:diagram.id, block:active.id, child:crypto.randomUUID()})}>
         <SquareStack size={16}/>Make system</button>}
-      <i/><button className="danger" aria-label="Delete block" title="Delete block" onClick={remove}><Trash2 size={17}/></button>
+      <i/><button className="danger" aria-label="Delete block" title="Delete block" onClick={() => remove()}><Trash2 size={17}/></button>
+    </div>}
+    {selection.length > 1 && <div className="island format">
+      <span className="move-tip">{selection.length} blocks selected</span><i/>
+      <button className="danger" onClick={() => remove()}><Trash2 size={16}/>Delete blocks</button>
     </div>}
     {arrow && <div className="island format">
       <span className="move-tip">Drag either end to reconnect</span><i/>
-      <button className="danger" onClick={remove}><Trash2 size={16}/>Delete arrow</button></div>}
+      <button className="danger" onClick={() => remove()}><Trash2 size={16}/>Delete arrow</button></div>}
     {hint && <span className="hint">{hint}</span>}
     <button data-menu className="island help-button" aria-label="Help" title="Quick guide (?)"
       onClick={() => setMenu(menu === "help" ? undefined : "help")}><HelpCircle size={19}/></button>
@@ -462,9 +536,11 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
       <p>Double-click the canvas to add a block. Double-click a label to rename it.</p>
       <p>Hover over a block. Click a side arrow to add a neighbor or drag it to another block.</p>
       <p>Click an arrow and drag either end to a different side or block.</p>
-      <p>Choose <b>Make system</b> on a selected block. Click a system to enter. Shift-click or right-click to select it.</p>
+      <p>Click a block to change its color, icon or border. Shift-click to select more blocks.</p>
+      <p>Choose <b>Make system</b>. Click the stacked squares in the block’s top right corner to enter.</p>
       <p>Choose <b>Delete subsystem</b> to clear its contents and keep the block and its arrows.</p>
       <div className="row"><CornerDownRight size={16}/>Back to parent<kbd>⌥ ←</kbd></div>
+      <div className="row">Cut / Copy / Paste<kbd>⌘X / ⌘C / ⌘V</kbd></div>
       <div className="row">Fit to screen<kbd>0</kbd></div>
       <div className="row">Undo / Redo<kbd>⌘Z / ⇧⌘Z</kbd></div>
     </aside>}

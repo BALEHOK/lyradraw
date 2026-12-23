@@ -95,3 +95,31 @@ test("Electron starts isolated, serves the current canvas to a local client and 
     await app.close();
   }
 });
+
+test("desktop clipboard transfers styled blocks and supports native edit commands", async ({}, info) => {
+  const app = await launch(info);
+  try {
+    const page = await app.firstWindow();
+    const button = (name: string) => page.getByRole("button", {name, exact:true});
+    await button("Add block").click();
+    await page.getByLabel("Block label").fill("Worker");
+    await page.getByLabel("Block label").press("Enter");
+    await button("Block icon").click();
+    await button("Cloud").click();
+    await button("Dashed border").click();
+    await page.keyboard.press("ControlOrMeta+c");
+    await page.keyboard.press("ControlOrMeta+v");
+    const clouds = page.locator(".block.future .lucide-cloud");
+    await expect(clouds).toHaveCount(2);
+    await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].webContents.cut());
+    await expect(clouds).toHaveCount(1);
+    await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].webContents.paste());
+    await expect(clouds).toHaveCount(2);
+    await button("Block icon").click();
+    await button("No icon").click();
+    await expect(clouds).toHaveCount(1);
+  } finally {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach(win => win.destroy()));
+    await app.close();
+  }
+});

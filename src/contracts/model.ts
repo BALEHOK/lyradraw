@@ -54,9 +54,11 @@ export const projectSchema = z.strictObject({
 });
 
 const target = { diagram: id, block: id };
+const selection = { diagram: id, block: z.union([id, z.array(id).min(1).max(5000)]) };
 export const commandSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("rename"), title: label }),
   z.strictObject({ type: z.literal("add"), diagram: id, block: block.omit({ system: true }) }),
+  z.strictObject({ type: z.literal("paste"), diagram: id, fragment: projectSchema, x: coordinate, y: coordinate }),
   z.strictObject({ type: z.literal("update"), ...target, patch: block.omit({ id: true, system: true }).partial() }),
   z.strictObject({ type: z.literal("extend"), ...target, side: z.enum(sides), newId: id, label }),
   z.strictObject({ type: z.literal("connect"), diagram: id, link }),
@@ -64,7 +66,8 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("system"), ...target, child: id }),
   z.strictObject({ type: z.literal("unmark"), ...target }),
   z.strictObject({ type: z.literal("deleteSubsystem"), ...target }),
-  z.strictObject({ type: z.literal("remove"), ...target }),
+  z.strictObject({ type: z.literal("move"), ...selection, dx: z.number().finite(), dy: z.number().finite() }),
+  z.strictObject({ type: z.literal("remove"), ...selection }),
   z.strictObject({ type: z.literal("disconnect"), diagram: id, link: id }),
 ]);
 export const batchSchema = z.array(commandSchema).min(1).max(200);
@@ -75,6 +78,16 @@ export type Block = z.infer<typeof block>;
 export type Link = z.infer<typeof link>;
 export type Side = typeof sides[number];
 export type Command = z.infer<typeof commandSchema>;
+
+export function subsystemIds(project: Project, blocks: Block[]) {
+  const index = new Map(project.diagrams.map(d => [d.id, d]));
+  const ids = new Set<string>();
+  for (const block of blocks) if (block.system) ids.add(block.system);
+  for (const id of ids) {
+    for (const child of index.get(id)?.blocks ?? []) if (child.system) ids.add(child.system);
+  }
+  return ids;
+}
 
 export interface Snapshot {
   project: Project;

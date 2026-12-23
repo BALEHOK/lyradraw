@@ -3,7 +3,9 @@ import { build } from "vite";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-const { name, productName, version } = JSON.parse(await readFile("package.json", "utf8"));
+process.chdir(resolve(import.meta.dirname, ".."));
+const { name, productName, version: current } = JSON.parse(await readFile("package.json", "utf8"));
+const version = process.env.LYRADRAW_RELEASE_VERSION || current;
 await build({
   root: "src/desktop/renderer",
   base: "./",
@@ -13,6 +15,7 @@ await bundle({
   entryPoints: { main: "src/desktop/main/index.ts", preload: "src/desktop/preload/index.ts" },
   bundle: true,
   platform: "node",
+  define: { "process.env.LYRADRAW_RELEASE_VERSION": JSON.stringify(version) },
   format: "cjs",
   target: "node22",
   external: ["electron"],

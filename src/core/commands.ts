@@ -1,6 +1,6 @@
 import {
   type Command, type Project, type Link, type Diagram, type Side, type Block,
-  offsets, opposite, WIDTH, HEIGHT, projectSchema, batchSchema,
+  offsets, opposite, WIDTH, HEIGHT, projectSchema, batchSchema, subsystemIds,
 } from "../contracts/model";
 
 function checkConnection(page: Diagram, link: Link) {
@@ -13,15 +13,29 @@ function connect(page: Diagram, link: Link) {
   page.links.push(link);
 }
 
-function deleteSubsystem(project: Project, block: Block) {
-  if (!block.system) throw new Error("This block is not a system.");
-  const children = new Set([block.system]);
-  const index = new Map(project.diagrams.map(d => [d.id, d]));
-  for (const key of children) {
-    for (const child of index.get(key)?.blocks ?? []) if (child.system) children.add(child.system);
-  }
+function deleteSubsystems(project: Project, blocks: Block[]) {
+  const children = subsystemIds(project, blocks);
   project.diagrams = project.diagrams.filter(d => !children.has(d.id));
-  delete block.system;
+}
+
+function paste(project: Project, page: Diagram, { fragment, x, y }: Extract<Command, {type:"paste"}>) {
+  const diagrams = new Map(fragment.diagrams.map(d => [d.id, crypto.randomUUID()]));
+  for (const source of fragment.diagrams) {
+    const root = source.id === fragment.root;
+    const target: Diagram = root ? page : { id: diagrams.get(source.id)!, blocks: [], links: [] };
+    if (!root) project.diagrams.push(target);
+    // Block IDs are local to a diagram. Even siblings can use the same IDs.
+    const ids = new Map(source.blocks.map(b => [b.id, crypto.randomUUID()]));
+    const dx = root ? x - Math.min(...source.blocks.map(b => b.x)) : 0;
+    const dy = root ? y - Math.min(...source.blocks.map(b => b.y)) : 0;
+    for (const b of source.blocks) {
+      target.blocks.push({ ...b, id: ids.get(b.id)!, x: b.x + dx, y: b.y + dy,
+        system: b.system && diagrams.get(b.system) });
+    }
+    for (const l of source.links) {
+      target.links.push({ ...l, id: crypto.randomUUID(), from: ids.get(l.from)!, to: ids.get(l.to)! });
+    }
+  }
 }
 
 function extend(page: Diagram, block: Block, side: Side, id: string, label: string) {
@@ -46,6 +60,23 @@ function apply(project: Project, op: Command) {
     case "add":
       page.blocks.push(op.block);
       return;
+    case "paste":
+      paste(project, page, op);
+      return;
+    case "move":
+    case "remove": {
+      const ids = new Set(typeof op.block === "string" ? [op.block] : op.block);
+      const selected = page.blocks.filter(b => ids.has(b.id));
+      if (selected.length !== ids.size) throw new Error("Block not found.");
+      if (op.type === "move") {
+        for (const b of selected) { b.x += op.dx; b.y += op.dy; }
+        return;
+      }
+      deleteSubsystems(project, selected);
+      page.blocks = page.blocks.filter(b => !ids.has(b.id));
+      page.links = page.links.filter(l => !ids.has(l.from) && !ids.has(l.to));
+      return;
+    }
     case "connect":
       connect(page, op.link);
       return;
@@ -80,13 +111,10 @@ function apply(project: Project, op: Command) {
     case "deleteSubsystem":
       if (op.type === "unmark" && project.diagrams.find(d => d.id === block.system)?.blocks.length)
         throw new Error("Empty the subsystem before unmarking it.");
-      deleteSubsystem(project, block);
+      if (!block.system) throw new Error("This block is not a system.");
+      deleteSubsystems(project, [block]);
+      delete block.system;
       break;
-    case "remove": {
-      if (block.system) deleteSubsystem(project, block);
-      page.blocks = page.blocks.filter(b => b.id !== op.block);
-      page.links = page.links.filter(l => l.from !== op.block && l.to !== op.block);
-    }
   }
 }
 

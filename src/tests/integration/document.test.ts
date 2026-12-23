@@ -118,6 +118,48 @@ describe("document session with in-memory files", () => {
     expect(next.project.diagrams[0].links).toHaveLength(6);
     expect((await session.action("undo")).project).toEqual(original);
   });
+
+  it("pastes independent nested diagrams, including repeated local IDs, in one undo step", async () => {
+    const {session,revision} = await withDiagram();
+    const original = session.dispatch([
+      {type:"system", diagram:"local-engine", block:"core", child:"api"},
+      {type:"add", diagram:"api", block:{id:"core",label:"Handler",x:10,y:20,color:"sand"}},
+    ],revision);
+    const paste: Command = {type:"paste", diagram:"overview", fragment:original.project, x:100, y:800};
+    const pasted = session.dispatch([paste], original.revision);
+    const [overview] = pasted.project.diagrams;
+    const copies = overview.blocks.slice(8);
+    expect(copies[0]).toMatchObject({x:100,y:800,icon:"monitor",detail:"Electron",color:"sky"});
+    expect(copies[1]).toMatchObject({x:100,y:1160,dashed:true});
+    expect(overview.links[7]).toMatchObject({from:copies[0].id,to:copies[2].id,fromSide:"right",toSide:"top"});
+    expect(pasted.project.diagrams).toHaveLength(7);
+    const local = pasted.project.diagrams.find(d => d.id === copies[6].system)!;
+    const hosted = pasted.project.diagrams.find(d => d.id === copies[7].system)!;
+    expect(local.blocks[0].id).not.toBe(hosted.blocks[0].id);
+    const api = pasted.project.diagrams.find(d => d.id === local.blocks[2].system)!;
+    expect(api.blocks[0]).toMatchObject({label:"Handler", x:10, y:20});
+    expect((await session.action("undo")).project).toEqual(original.project);
+    const redone = await session.action("redo");
+    session.dispatch([{type:"update",diagram:api.id,block:api.blocks[0].id,patch:{label:"Copy"}}],redone.revision);
+    await session.action("save");
+    const {project} = await session.action("open");
+    expect(project.diagrams.find(d => d.id === "api")!.blocks[0].label).toBe("Handler");
+    expect(project.diagrams.find(d => d.id === api.id)!.blocks[0].label).toBe("Copy");
+  });
+
+  it("removes selected trees together and rejects partial or malformed clipboard edits", async () => {
+    const {session,revision} = await withDiagram();
+    const original = session.snapshot();
+    const fragment = structuredClone(original.project);
+    fragment.diagrams[0].blocks[0].system = "missing";
+    expect(() => session.dispatch([{type:"paste",diagram:"overview",fragment,x:0,y:0}],revision)).toThrow();
+    expect(() => session.dispatch([{type:"remove",diagram:"overview",block:["engine","missing"]}],revision)).toThrow();
+    expect(session.snapshot()).toEqual(original);
+    const next = session.dispatch([{type:"remove",diagram:"overview",block:["engine","server"]}],revision);
+    expect(next.project.diagrams).toHaveLength(1);
+    expect(next.project.diagrams[0].links).toHaveLength(5);
+    expect((await session.action("undo")).project).toEqual(original.project);
+  });
 });
 
 describe("MCP client and editor share one session", () => {
