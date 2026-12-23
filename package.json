@@ -1,13 +1,41 @@
 {
   "name": "lyradraw",
   "productName": "LyraDraw",
+  "version": "0.1.0",
+  "main": "dist/main.cjs",
   "private": true,
   "scripts": {
-    "check": "pnpm run check:architecture",
-    "check:architecture": "depcruise --config .dependency-cruiser.cjs src"
+    "start": "pnpm build && electron .",
+    "build": "node build.mjs",
+    "package:mac": "pnpm build && electron-packager dist LyraDraw --platform=darwin --arch=arm64 --out=release --overwrite --icon=src/desktop/LyraDraw.icns --app-bundle-id=com.lyradraw.desktop --electron-version=45.8.1",
+    "check": "tsc --noEmit && pnpm run check:architecture && pnpm test",
+    "check:architecture": "depcruise --config .dependency-cruiser.cjs src",
+    "test": "vitest run src/tests/integration",
+    "test:ui": "pnpm build && playwright test"
+  },
+  "dependencies": {
+    "@fontsource/handlee": "^5.2.0",
+    "@fontsource-variable/inter": "^5.2.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@xyflow/react": "^12.10.0",
+    "lucide-react": "^0.577.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "roughjs": "4.6.6",
+    "zod": "^4.3.0",
+    "zustand": "^5.0.0"
   },
   "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "@playwright/test": "^1.58.0",
+    "@types/node": "^22.18.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
     "dependency-cruiser": "18.6.0",
-    "typescript": "5.9.3"
+    "electron": "45.8.1",
+    "esbuild": "^0.27.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vitest": "^4.0.0"
   }
 }

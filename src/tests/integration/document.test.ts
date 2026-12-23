@@ -1,0 +1,158 @@
+import { describe, it, expect } from "vitest";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { memory } from "../memory";
+import { createMcp } from "../../mcp/server";
+import type { Command, Snapshot } from "../../contracts/model";
+
+const addClient: Command = { type:"extend", diagram:"overview", block:"desktop", side:"bottom", newId:"client", label:"Client" };
+const rename: Command = { type:"rename", title:"Client architecture" };
+
+describe("document session with in-memory files", () => {
+  it("creates a linked neighbor, chooses a free position, and undoes the whole edit", () => {
+    const {session} = memory();
+    const {project} = session.dispatch([addClient, {...addClient, newId:"second"}], 0);
+    const page = project.diagrams[0];
+    expect(page.blocks).toHaveLength(10);
+    expect(page.links).toHaveLength(9);
+    expect(page.blocks.at(-2)).toMatchObject({id:"client", x:0, y:188});
+    expect(page.blocks.at(-1)!.y).toBeGreaterThan(470);
+    expect(page.links.at(-2)).toMatchObject({from:"desktop",to:"client",fromSide:"bottom",toSide:"top"});
+    return expect(session.action("undo")).resolves.toMatchObject({ dirty:false, canUndo:false, canRedo:true });
+  });
+
+  it("round-trips nested systems in one JSON document and accepts the latest saved version", async () => {
+    const {session,disk} = memory();
+    const next = session.dispatch([rename,
+      {type:"system", diagram:"local-engine", block:"core", child:"api"},
+      {type:"add",diagram:"api",block:{id:"auth",label:"Auth",x:10,y:20,color:"sand"}},
+    ],0);
+    const saved = await session.action("save");
+    expect(saved.dirty).toBe(false);
+    expect(JSON.parse(disk.contents)).toEqual(next.project);
+    await session.action("new");
+    disk.contents = disk.contents.replace("Client architecture","Updated elsewhere");
+    const opened = await session.action("open");
+    expect(opened.project.title).toBe("Updated elsewhere");
+    expect(opened.project.diagrams.at(-1)?.blocks[0].label).toBe("Auth");
+    expect(opened.canUndo).toBe(false);
+    expect(opened.fileName).toBe("diagram.json");
+  });
+
+  it("retains edits on cancellation, invalid input and a failed write", async () => {
+    const {session,disk} = memory();
+    const current = session.dispatch([addClient],0);
+    disk.discard = false;
+    expect(await session.action("new")).toEqual(current);
+    disk.discard = true;
+    disk.cancel = true;
+    expect(await session.action("save")).toEqual(current);
+    disk.cancel = false;
+    disk.contents = "broken";
+    await expect(session.action("open")).rejects.toThrow("valid LyraDraw");
+    disk.failWrite = true;
+    await expect(session.action("save")).rejects.toThrow("Write failed");
+    expect(session.snapshot()).toEqual(current);
+  });
+
+  it("rejects duplicate IDs, broken links and hierarchy cycles without partial changes", async () => {
+    const {session, disk} = memory();
+    const before = session.snapshot();
+    expect(() => session.dispatch([rename,addClient,addClient],0)).toThrow();
+    expect(() => session.dispatch([rename,{type:"connect",diagram:"overview",
+      link:{id:"bad",from:"desktop",to:"missing",fromSide:"right",toSide:"left"}}],0)).toThrow();
+    const corrupted = structuredClone(before.project);
+    corrupted.diagrams[0].blocks[0].system = corrupted.root;
+    disk.contents = JSON.stringify(corrupted);
+    await expect(session.action("open")).rejects.toThrow();
+    expect(session.snapshot()).toEqual(before);
+  });
+
+  it("moves either arrow endpoint in place and undoes each move separately", async () => {
+    const {session} = memory();
+    const original = session.snapshot().project;
+    const first = original.diagrams[0].links[0];
+    const move: Command = {type:"reconnect", diagram:"overview", link:first.id, end:"to", block:"local", side:"top"};
+    const moved = session.dispatch([move], 0);
+    expect(moved.project.diagrams[0].links).toEqual([{...first, to:"local"}, ...original.diagrams[0].links.slice(1)]);
+    const second = session.dispatch([{...move, end:"from", block:"web", side:"bottom"}], moved.revision);
+    expect(second.project.diagrams[0].links[0]).toEqual({...first, from:"web", fromSide:"bottom", to:"local"});
+    expect((await session.action("undo")).project).toEqual(moved.project);
+    expect((await session.action("undo")).project).toEqual(original);
+    expect((await session.action("redo")).project).toEqual(moved.project);
+  });
+
+  it("rejects duplicate, self and missing connections without losing the original arrow", () => {
+    const {session} = memory();
+    const before = session.snapshot();
+    const move: Command = {type:"reconnect", diagram:"overview", link:"desktop-editor", end:"from", block:"web", side:"right"};
+    expect(() => session.dispatch([move], 0)).toThrow("already connected");
+    expect(() => session.dispatch([{...move, block:"editor"}], 0)).toThrow("Invalid arrow endpoints");
+    expect(() => session.dispatch([{...move, block:"missing"}], 0)).toThrow("Invalid arrow endpoints");
+    expect(() => session.dispatch([{...move, link:"missing"}], 0)).toThrow("Arrow not found");
+    expect(session.snapshot()).toEqual(before);
+  });
+
+  it("deletes only the subsystem tree and preserves the parent block, arrows and sibling system", async () => {
+    const {session} = memory();
+    const before = session.dispatch([
+      {type:"system", diagram:"local-engine", block:"core", child:"api"},
+      {type:"add", diagram:"api", block:{id:"auth",label:"Auth",x:10,y:20,color:"sand"}},
+    ], 0);
+    const op: Command = {type:"deleteSubsystem", diagram:"overview", block:"engine"};
+    const next = session.dispatch([op], before.revision);
+    const expected = structuredClone(before.project);
+    expected.diagrams = expected.diagrams.filter(d => d.id !== "local-engine" && d.id !== "api");
+    delete expected.diagrams[0].blocks.find(b => b.id === "engine")!.system;
+    expect(next.project).toEqual(expected);
+    expect(() => session.dispatch([op], next.revision)).toThrow("not a system");
+    expect((await session.action("undo")).project).toEqual(before.project);
+    expect((await session.action("redo")).project).toEqual(expected);
+  });
+
+  it("removes a system and incident arrows with its children and restores them on undo",async () => {
+    const {session} = memory();
+    const original = session.snapshot().project;
+    const next = session.dispatch([{type:"remove",diagram:"overview",block:"engine"}],0);
+    expect(next.project.diagrams).toHaveLength(2);
+    expect(next.project.diagrams[0].links).toHaveLength(6);
+    expect((await session.action("undo")).project).toEqual(original);
+  });
+});
+
+describe("MCP client and editor share one session", () => {
+  for (const writable of [true, false]) {
+    it(writable ? "publishes atomic agent edits, rejects stale writes and supports UI undo" : "only exposes reading with read access", async () => {
+      const {session,bridge} = memory();
+      const server = createMcp(session,writable);
+      const client = new Client({name:"test",version:"1.0.0"});
+      const [local,remote] = InMemoryTransport.createLinkedPair();
+      await server.connect(remote);
+      await client.connect(local);
+      try {
+        const names = (await client.listTools()).tools.map(t=>t.name);
+        expect(names).toEqual(writable ? ["read_project","apply_changes"] : ["read_project"]);
+        const read = await client.callTool({name:"read_project",arguments:{}});
+        const data = JSON.parse((read.content as {text:string}[])[0].text);
+        expect(data.project.id).toBe(session.snapshot().project.id);
+        const events: Snapshot[] = [];
+        const off = bridge.subscribe(next => events.push(next));
+        const apply = () => client.callTool({name:"apply_changes",arguments:{revision:data.revision, commands:[addClient,rename]}});
+        if (!writable) {
+          expect((await apply()).isError).toBe(true);
+          expect(events).toHaveLength(0);
+          return;
+        }
+        expect((await apply()).isError).toBeFalsy();
+        expect(events).toHaveLength(1);
+        expect(events[0].project.title).toBe("Client architecture");
+        expect((await apply()).isError).toBe(true);
+        expect(events).toHaveLength(1);
+        const undone = await bridge.action("undo");
+        expect(undone.project.title).toBe("LyraDraw architecture");
+        expect(undone.project.diagrams[0].blocks).toHaveLength(8);
+        off();
+      } finally { await client.close(); await server.close(); }
+    });
+  }
+});

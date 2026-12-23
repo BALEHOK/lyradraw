@@ -64,6 +64,10 @@ module.exports = {
     },
   ],
   options: {
+    enhancedResolveOptions: {
+      exportsFields: ["exports"],
+      conditionNames: ["import", "require", "node", "default"],
+    },
     doNotFollow: { path: "(^|/)node_modules/" },
     tsPreCompilationDeps: true,
   },
