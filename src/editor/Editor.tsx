@@ -1,17 +1,19 @@
 import { useEffect, useState, useRef, useMemo, type PointerEvent as ReactPointerEvent } from "react";
 import {
   ReactFlow, ReactFlowProvider, ConnectionMode, Background, BackgroundVariant, ViewportPortal, useReactFlow, useViewport,
-  type Viewport, type XYPosition,
+  type Viewport, type XYPosition, type Rect,
 } from "@xyflow/react";
 import { createStore, useStore } from "zustand";
 import {
   ChevronDown, ChevronRight, ArrowLeft, MousePointer2, MoveUpRight, Square, Hand, SquareStack,
   Undo2, Redo2, Maximize, Minus, Plus, HelpCircle, FolderOpen, FilePlus2, Save, SaveAll, FilePenLine,
   History, FileJson, Cable, Trash2, Pencil, X, Check, CornerDownRight, Ban, Boxes, Shapes, SquareDashed,
+  Frame as FrameIcon, TextCursorInput, ArrowRight, MoveHorizontal,
 } from "lucide-react";
-import { WIDTH, HEIGHT, colors, icons, offsets, type Block, type Side, type Action, type Command, type EditorBridge,
+import { WIDTH, HEIGHT, icons, offsets, type Block, type Frame, type Link, type Side, type Action, type Command, type EditorBridge,
   type Snapshot, type McpStatus, type Diagram, type Access } from "../contracts/model";
-import { SketchBlock, SketchArrow, Interaction, palette, blockIcons, type SketchNode } from "./Sketch";
+import { SketchBlock, SketchArrow, Interaction, blockIcons, type SketchNode, type BlockField } from "./Sketch";
+import { CanvasFrame, DrawFrame, FrameOptions, Swatches, type FrameNode } from "./Frame";
 import { copyBlocks, readBlocks, pasteBounds } from "./clipboard";
 import { AgentPanel } from "./AgentPanel";
 import "@xyflow/react/dist/style.css";
@@ -19,24 +21,26 @@ import "@fontsource/handlee/latin-400.css";
 import "@fontsource-variable/inter";
 import "./editor.css";
 
-const nodeTypes = { sketch: SketchBlock };
+type CanvasNode = SketchNode | FrameNode;
+const nodeTypes = { sketch: SketchBlock, frame: CanvasFrame };
 const edgeTypes = { sketch: SketchArrow };
 const tools = [
   ["select", "Select", MousePointer2, "V"], ["pan", "Pan", Hand, "H"],
   ["block", "Block", Square, "B"], ["system", "System", SquareStack, "S"],
-  ["arrow", "Connect", MoveUpRight, "C"],
+  ["arrow", "Connect", MoveUpRight, "C"], ["frame", "Frame", FrameIcon, "F"],
 ] as const;
 type Tool = typeof tools[number][0];
 interface ViewState {
   tool: Tool;
   selected: Set<string>;
   link?: string;
-  editing?: string;
+  frameId?: string;
+  editing?: BlockField | "title";
   source?: string;
 }
 type Menu = "file" | "recent" | "help" | "agent" | "rename" | "icons" | undefined;
 type Crumb = { id: string; label: string; owner?: Block };
-const reset: ViewState = { tool: "select", selected: new Set(), link: undefined, editing: undefined, source: undefined };
+const reset: ViewState = { tool: "select", selected: new Set(), link: undefined, frameId: undefined, editing: undefined, source: undefined };
 const fitOptions = { padding: 0.11, maxZoom: 1.2, minZoom: 0.1 };
 const message = (err: unknown) => String(err instanceof Error ? err.message : err).replace(/^Error invoking remote method '[^']+': Error: /, "").split("\n")[0];
 
@@ -80,11 +84,14 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
 }) {
   const { project } = state;
   const [store] = useState(() => createStore<ViewState>(() => reset));
-  const { tool, selected, editing, source, link } = useStore(store);
+  const { tool, selected, editing, source, link, frameId } = useStore(store);
   const update = store.setState;
-  const flow = useReactFlow<SketchNode>();
+  const flow = useReactFlow<CanvasNode>();
   const { zoom } = useViewport();
-  const [fitOnOpen] = useState(() => !viewport && diagram.blocks.length > 0);
+  const frames = diagram.frames ?? [];
+  const frame = frames.find(f => f.id === frameId);
+  const [resizing, setResizing] = useState<Rect>();
+  const [fitOnOpen] = useState(() => !viewport && diagram.blocks.length + frames.length > 0);
   const [menu, setMenu] = useState<Menu>();
   const [mcp, setMcp] = useState<McpStatus>({ access: "off" });
   const [toast, setToast] = useState("");
@@ -150,17 +157,30 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
   function selectBlock(block: Block) {
     update({ ...reset, selected: new Set([block.id]) });
   }
-  function editBlock(id: string) {
-    update({ ...reset, selected: new Set([id]), editing: id });
+  function editBlock(id: string, editing: BlockField = "label") {
+    update({ ...reset, selected: new Set([id]), editing });
   }
   function styleBlock<K extends "color" | "icon" | "dashed">(key: K, value: Block[K]) {
     setMenu(undefined);
     if (!active || active[key] === value || (key === "dashed" && !active.dashed && !value)) return;
     void dispatch({type:"update", diagram:diagram.id, block:active.id, patch:{[key]:value}});
   }
-  function finish(block: Block, label?: string) {
+  function finish(block: Block, text?: string) {
     update({ editing: undefined });
-    if (label && label !== block.label) void dispatch({ type: "update", diagram: diagram.id, block: block.id, patch: { label } });
+    if (text === undefined || !editing || editing === "title" || (editing === "label" && !text)) return;
+    if (text !== (block[editing] ?? "")) void dispatch({ type:"update", diagram:diagram.id,
+      block:block.id, patch:{[editing]:text || undefined} });
+  }
+  async function createFrame(bounds: Rect, click: boolean) {
+    const frame: Frame = { ...bounds, id:crypto.randomUUID(), title:"Frame", color:"transparent", border:"solid" };
+    if (await dispatch({ type:"addFrame", diagram:diagram.id, frame })) {
+      update({ ...reset, frameId:frame.id, editing:"title" });
+      if (click) reveal(frame);
+    }
+  }
+  function patchFrame(f: Frame, patch: Partial<Omit<Frame, "id">>) {
+    if ((Object.keys(patch) as (keyof typeof patch)[]).some(key => f[key] !== patch[key]))
+      void dispatch({ type:"updateFrame", diagram:diagram.id, frame:f.id, patch });
   }
   function reveal({ x, y, width = WIDTH, height = HEIGHT }: XYPosition & {width?: number; height?: number}) {
     const min = flow.flowToScreenPosition({ x, y });
@@ -268,6 +288,7 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
       if (!await dispatch({ type: "remove", diagram: diagram.id, block: selection.map(b => b.id) })) return;
     }
     else if (link) await dispatch({ type: "disconnect", diagram: diagram.id, link });
+    else if (frame) await dispatch({ type:"removeFrame", diagram:diagram.id, frame:frame.id });
     update(reset);
   }
   async function paste(data: DataTransfer) {
@@ -337,6 +358,7 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
       else if (e.key === "Escape") { cancelWire.current?.(); selectTool("select"); }
       else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); void remove(); }
       else if ((e.key === "Enter" || e.key === "F2") && active) editBlock(active.id);
+      else if ((e.key === "Enter" || e.key === "F2") && frame) update({editing:"title"});
       else if (e.key === "0") void flow.fitView(fitOptions);
       else if (e.key === "?") setMenu("help");
       else if (e.key === "ArrowLeft" && e.altKey && trail.length) enter(trail.slice(0, -1));
@@ -348,36 +370,76 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
-  const nodes: SketchNode[] = diagram.blocks.map(b => ({
+  const nodes: CanvasNode[] = diagram.blocks.map(b => ({
     type: "sketch", id: b.id, data: b, width: WIDTH, height: HEIGHT,
     position: drag?.get(b.id) ?? { x: b.x, y: b.y },
     selected: selected.has(b.id) || source === b.id, ariaLabel: b.label,
   }));
+  for (const f of frames) {
+    const id = "frame:" + f.id;
+    const active = f === frame;
+    const bounds = active && resizing ? resizing : f;
+    nodes.push({
+      id, type:"frame", width:bounds.width, height:bounds.height, position:drag?.get(id) ?? {x:bounds.x, y:bounds.y},
+      zIndex:-1, style:{ pointerEvents:"none" }, ariaLabel:f.title || "Frame",
+      data:{ frame:f, active, editing:active && editing === "title",
+        finish(title) {
+          update({ editing:undefined });
+          if (title !== undefined) patchFrame(f, { title });
+        },
+        resize({x, y, width, height}, done) {
+          const rect = { x:Math.round(x), y:Math.round(y), width:Math.round(width), height:Math.round(height) };
+          setResizing(done ? undefined : rect);
+          if (done) patchFrame(f, rect);
+        },
+      },
+    });
+  }
   const edges = diagram.links.map(l => ({
     type: "sketch", id: l.id, source: l.from, target: l.to, sourceHandle: l.fromSide, targetHandle: l.toSide,
-    selected: link === l.id, data: { future: blocks.get(l.from)?.dashed || blocks.get(l.to)?.dashed },
+    selected: link === l.id, data: { heads:l.heads, future: blocks.get(l.from)?.dashed || blocks.get(l.to)?.dashed },
     className: wire?.movingLink === l.id ? "moving" : undefined,
   }));
   const hint = tool === "block" || tool === "system" ? "Click the canvas to place a " + tool :
+    tool === "frame" ? "Drag around an area or click to place a frame" :
     tool === "arrow" ? source ? "Choose the destination block" : "Choose the first block" :
     tool === "pan" ? "Drag to pan · V to select" : "";
 
   return <main className={`workspace tool-${tool} ${desktop ? "desktop" : ""}`}>
-    <Interaction.Provider value={{ editing, target: wire?.target, start, finish, select: selectBlock,
+    <Interaction.Provider value={{ editing:active && editing && editing !== "title" ? {id:active.id,field:editing} : undefined,
+      target: wire?.target, start, finish, select: selectBlock,
       open: system => enter([...trail, system]) }}>
-      <ReactFlow<SketchNode> nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+      <ReactFlow<CanvasNode> nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         defaultViewport={viewport} fitView={fitOnOpen} fitViewOptions={fitOptions}
         minZoom={0.1} maxZoom={2.5} nodesDraggable={tool === "select"} nodesConnectable={false}
         connectionMode={ConnectionMode.Loose} elementsSelectable={false} deleteKeyCode={null}
         panOnDrag={tool === "pan" || tool === "select" ? true : [1]} panOnScroll zoomOnDoubleClick={false}
         onMoveEnd={(_, view) => remember(view)}
-        onNodeClick={(e, n) => blockClick(n.data, e.shiftKey)}
-        onNodeContextMenu={(e,n) => { e.preventDefault(); selectBlock(n.data); }}
-        onNodeDoubleClick={(_, n) => { if (tool === "select") editBlock(n.id); }}
-        onNodeDragStart={(_, n) => { if (!selected.has(n.id)) selectBlock(n.data); }}
+        onNodeClick={(e, n) => {
+          if (n.type === "frame") update({ ...reset, frameId:n.data.frame.id });
+          else blockClick(n.data, e.shiftKey);
+        }}
+        onNodeContextMenu={(e,n) => {
+          e.preventDefault();
+          if (n.type === "frame") update({ ...reset, frameId:n.data.frame.id });
+          else selectBlock(n.data);
+        }}
+        onNodeDoubleClick={(e, n) => {
+          if (tool !== "select") return;
+          if (n.type === "frame") update({ ...reset, frameId:n.data.frame.id, editing:"title" });
+          else editBlock(n.id, (e.target as Element).closest(".block-detail") ? "detail" : "label");
+        }}
+        onNodeDragStart={(_, n) => {
+          if (n.type === "frame") update({ ...reset, frameId:n.data.frame.id });
+          else if (!selected.has(n.id)) selectBlock(n.data);
+        }}
         onNodeDrag={(_, __, nodes) => setDrag(new Map(nodes.map(n => [n.id, n.position])))}
         onNodeDragStop={(_, n, nodes) => {
           setDrag(undefined);
+          if (n.type === "frame") {
+            patchFrame(n.data.frame, { x:Math.round(n.position.x), y:Math.round(n.position.y) });
+            return;
+          }
           const dx = Math.round(n.position.x - n.data.x), dy = Math.round(n.position.y - n.data.y);
           if (dx || dy) void dispatch({ type: "move", diagram: diagram.id, block: nodes.map(b => b.id), dx, dy });
         }}
@@ -396,7 +458,9 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
           {(["from", "to"] as const).map(end => {
             const from = end === "from";
             const fixed = blocks.get(from ? arrow.to : arrow.from)!;
-            const point = anchor(blocks.get(arrow[end])!, from ? arrow.fromSide : arrow.toSide, from ? 18 : 31);
+            const heads = arrow.heads ?? "to";
+            const point = anchor(blocks.get(arrow[end])!, from ? arrow.fromSide : arrow.toSide,
+              heads === end || heads === "both" ? 31 : 18);
             const label = from ? "Move arrow start" : "Move arrow end";
             return <button key={end} className="endpoint nodrag nopan" aria-label={label} title={label}
               style={{ left:point.x, top:point.y }}
@@ -405,7 +469,8 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
         </ViewportPortal>}
       </ReactFlow>
     </Interaction.Provider>
-    {!nodes.length && <div className="empty">
+    {tool === "frame" && <DrawFrame create={createFrame}/>}
+    {!nodes.length && tool !== "frame" && <div className="empty">
       <SquareStack size={34}/><h2>{trail.length ? "Inside " + crumbs.at(-1)?.label : "Start a diagram"}</h2>
       <p>Double-click anywhere or press B to add a block.</p>
       <button className="primary" onClick={() => add(flow.screenToFlowPosition({ x: innerWidth/2, y: innerHeight/2 }))}><Plus size={17}/>Add block</button>
@@ -488,9 +553,7 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
       </div>
     </footer>
     {active && !editing && <div className="island format" role="toolbar" aria-label="Block options">
-      {colors.map(c => <button className="swatch" key={c} aria-label={c} aria-pressed={active.color === c}
-        onClick={() => styleBlock("color", c)}>
-        <span style={{background:palette[c]}}>{active.color === c && <Check size={13}/>}</span></button>)}
+      <Swatches color={active.color} choose={color => styleBlock("color", color)}/>
       <i/>
       <div className="icon-picker">
         <button data-menu aria-label="Block icon" title="Block icon" aria-expanded={menu === "icons"}
@@ -514,6 +577,7 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
         onClick={() => styleBlock("dashed", true)}><SquareDashed size={17}/></button>
       <i/>
       <button aria-label="Edit label" title="Edit label" onClick={() => editBlock(active.id)}><Pencil size={17}/></button>
+      <button aria-label="Edit subtext" title="Edit subtext" onClick={() => editBlock(active.id, "detail")}><TextCursorInput size={17}/></button>
       {active.system ?
         <button className="danger" onClick={() => deleteSubsystem(active, diagram.id)}><SquareStack size={16}/>Delete subsystem</button>
       : <button title="Mark as system" onClick={() =>
@@ -525,7 +589,12 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
       <span className="move-tip">{selection.length} blocks selected</span><i/>
       <button className="danger" onClick={() => remove()}><Trash2 size={16}/>Delete blocks</button>
     </div>}
-    {arrow && <div className="island format">
+    {frame && !editing && <FrameOptions frame={frame} patch={patch => patchFrame(frame, patch)}
+      edit={() => update({editing:"title"})} remove={() => remove()}/>}
+    {arrow && <div className="island format" role="toolbar" aria-label="Arrow options">
+      <ArrowOptions arrow={arrow} from={blocks.get(arrow.from)!} to={blocks.get(arrow.to)!}
+        change={heads => dispatch({type:"setArrowheads",diagram:diagram.id,link:arrow.id,heads})}/>
+      <i/>
       <span className="move-tip">Drag either end to reconnect</span><i/>
       <button className="danger" onClick={() => remove()}><Trash2 size={16}/>Delete arrow</button></div>}
     {hint && <span className="hint">{hint}</span>}
@@ -533,9 +602,10 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
       onClick={() => setMenu(menu === "help" ? undefined : "help")}><HelpCircle size={19}/></button>
     {menu === "help" && <aside className="panel help">
       <div className="row"><strong>Quick guide</strong><button className="end" aria-label="Close" onClick={() => setMenu(undefined)}><X size={16}/></button></div>
-      <p>Double-click the canvas to add a block. Double-click a label to rename it.</p>
+      <p>Double-click the canvas to add a block. Double-click a label or subtext to edit it.</p>
       <p>Hover over a block. Click a side arrow to add a neighbor or drag it to another block.</p>
-      <p>Click an arrow and drag either end to a different side or block.</p>
+      <p>Click a connection to choose its arrowheads or drag either end to reconnect.</p>
+      <p>Press <b>F</b> and drag to draw a frame. Drag its title to move it independently of the blocks.</p>
       <p>Click a block to change its color, icon or border. Shift-click to select more blocks.</p>
       <p>Choose <b>Make system</b>. Click the stacked squares in the block’s top right corner to enter.</p>
       <p>Choose <b>Delete subsystem</b> to clear its contents and keep the block and its arrows.</p>
@@ -546,4 +616,24 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
     </aside>}
     {toast && <div role="status" className="toast">{toast}</div>}
   </main>;
+}
+
+function ArrowOptions({ arrow, from, to, change }: {
+  arrow: Link; from: Block; to: Block; change: (heads: NonNullable<Link["heads"]>) => void;
+}) {
+  // Keep each head attached to its endpoint even if the blocks swap places.
+  const vertical = Math.abs(to.y - from.y) > Math.abs(to.x - from.x);
+  const reversed = vertical ? from.y > to.y : from.x > to.x;
+  const current = arrow.heads ?? "to";
+  return ([
+    ["none", "None", Minus],
+    [reversed ? "to" : "from", vertical ? "Up" : "Left", ArrowLeft],
+    [reversed ? "from" : "to", vertical ? "Down" : "Right", ArrowRight],
+    ["both", "Both", MoveHorizontal],
+  ] as const).map(([heads, label, Icon]) => <button key={heads} aria-label={label} aria-pressed={current === heads}
+    title={heads === "none" ? "Line without arrows" : heads === "both" ? "Both ends" :
+      label + " · " + (heads === "from" ? from.label : to.label)}
+    onClick={() => { if (current !== heads) change(heads); }}>
+    <Icon size={19} style={{ transform:vertical ? "rotate(90deg)" : undefined }}/>
+  </button>);
 }

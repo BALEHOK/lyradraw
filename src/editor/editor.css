@@ -145,3 +145,29 @@ footer { bottom:20px; left:20px; gap:10px }
   .title { max-width:22vw }
   .crumbs { top:132px }
 }
+
+.inline-detail,.inline-title { border:0; background:#ffffffbf; border-radius:4px; width:182px; text-align:center; padding:2px 4px }
+.block-detail:not(input) { cursor:text }
+.draw-frame { position:fixed; inset:0; z-index:6; cursor:crosshair; touch-action:none }
+.frame-preview { position:absolute; border:1.5px dashed var(--accent); background:#7354eb0b; pointer-events:none }
+.canvas-frame { position:absolute; inset:0; border-width:1.5px; border-radius:5px; pointer-events:none }
+.frame-title { height:34px; padding:6px 12px; font-size:16px; text-align:center; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.inline-title { width:100%; max-width:500px }
+.frame-side { position:absolute }
+.frame-side.left,.frame-side.right { top:0; bottom:0; width:12px }
+.frame-side.left { left:-6px }
+.frame-side.right { right:-6px }
+.frame-side.bottom { left:0; right:0; height:12px; bottom:-6px }
+.tool-select .canvas-frame :is(.frame-title,.frame-side) { pointer-events:auto; cursor:move }
+.tool-select .canvas-frame:hover,.canvas-frame.chosen { outline:1.5px solid #947af5; outline-offset:3px }
+.canvas-frame .react-flow__resize-control { pointer-events:auto }
+.canvas-frame .react-flow__resize-control.handle { width:11px; height:11px; border:2px solid var(--accent); background:white; border-radius:3px }
+.canvas-frame .react-flow__resize-control.line { border-color:transparent }
+.canvas-frame .react-flow__resize-control.line:is(.left,.right) { width:9px }
+.canvas-frame .react-flow__resize-control.line:is(.top,.bottom) { height:9px }
+@media (max-width:1250px) {
+  .desktop .title { max-width:14vw }
+}
+@media (max-width:870px) {
+  .desktop .title { max-width:88px }
+}

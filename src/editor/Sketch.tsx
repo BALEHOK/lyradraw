@@ -19,8 +19,9 @@ const seed = (key: string) => [...key].reduce((v, char) => (v * 31 + char.charCo
 const outline = `M 15 2 H ${WIDTH-15} Q ${WIDTH-2} 2 ${WIDTH-2} 15 V ${HEIGHT-15} Q ${WIDTH-2} ${HEIGHT-2} ${WIDTH-15} ${HEIGHT-2} H 15 Q 2 ${HEIGHT-2} 2 ${HEIGHT-15} V 15 Q 2 2 15 2 Z`;
 
 export type SketchNode = Node<Block, "sketch">;
+export type BlockField = "label" | "detail";
 export const Interaction = createContext<{
-  editing?: string;
+  editing?: { id: string; field: BlockField };
   target?: string;
   start: (event: PointerEvent, block: Block, side: Side) => void;
   finish: (block: Block, text?: string) => void;
@@ -28,16 +29,17 @@ export const Interaction = createContext<{
   open: (system: string) => void;
 } | null>(null);
 
-function LabelEditor({ block }: { block: Block }) {
-  const { finish } = useContext(Interaction)!;
+export function InlineText({ name, value, className, finish }: {
+  name: string; value: string; className: string; finish: (text?: string) => void;
+}) {
   const done = useRef(false);
   function end(text?: string) {
     if (done.current) return;
     done.current = true;
-    finish(block, text?.trim());
+    finish(text?.trim());
   }
-  return <input className="inline-label nodrag nopan" aria-label="Block label" autoFocus maxLength={80}
-    defaultValue={block.label} onFocus={e => e.target.select()} onBlur={e => end(e.target.value)}
+  return <input className={`${className} nodrag nopan`} aria-label={name} autoFocus maxLength={80}
+    defaultValue={value} onFocus={e => e.target.select()} onBlur={e => end(e.target.value)}
     onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
     onKeyDown={e => {
       e.stopPropagation();
@@ -54,17 +56,20 @@ export function SketchBlock({ data: b, selected }: NodeProps<SketchNode>) {
     disableMultiStroke: b.dashed,
   })), [b.id, b.dashed, b.color]);
   const Icon = b.icon ? blockIcons[b.icon] : b.system ? Boxes : null;
-  const editing = interaction.editing === b.id;
+  const editing = interaction.editing?.id === b.id && interaction.editing.field;
   return <div data-block={b.id} data-system={b.system} data-color={b.color}
     className={`block ${selected ? "chosen" : ""} ${interaction.target === b.id ? "drop" : ""} ${b.dashed ? "future" : ""}`}>
     <svg className="paper" width={WIDTH} height={HEIGHT} aria-hidden="true">
       {background.map((p, i) => <path key={i} {...p} strokeDasharray={b.dashed && p.stroke !== "none" ? "7 6" : undefined} />)}
     </svg>
     {Icon && <Icon className="drawing-icon" size={24} strokeWidth={1.8} />}
-    {editing ? <LabelEditor block={b} /> : <div className="block-label" title={b.label} style={{
+    {editing === "label" ? <InlineText className="inline-label" name="Block label" value={b.label}
+      finish={text => interaction.finish(b, text)}/> : <div className="block-label" title={b.label} style={{
       fontSize: b.label.length > 38 ? 14 : b.label.length > 19 ? 18 : b.label.length > 13 ? 21 : 24,
     }}>{b.label}</div>}
-    {b.detail && <div className="block-detail" title={b.detail}>{b.detail}</div>}
+    {editing === "detail" ? <InlineText className="block-detail inline-detail" name="Block subtext" value={b.detail ?? ""}
+      finish={text => interaction.finish(b, text)}/> :
+      b.detail && <div className="block-detail" title={b.detail}>{b.detail}</div>}
     {b.system && <button className="system-mark nodrag nopan" title="Open subsystem" aria-label={`Open subsystem of ${b.label}`}
       onClick={e => { e.stopPropagation(); interaction.open(b.system!); }}><SquareStack size={16}/></button>}
     {!editing && <button className="inspect nodrag nopan" aria-label={`Edit ${b.label}`} title="Block options"
@@ -80,23 +85,34 @@ export function SketchBlock({ data: b, selected }: NodeProps<SketchNode>) {
   </div>;
 }
 
+function Arrowhead({ end, x, y, side, ink, strokeWidth }: {
+  end: "from" | "to"; x: number; y: number; side: Side; ink: string; strokeWidth: number;
+}) {
+  const [dx, dy] = offsets[side];
+  return <path data-arrowhead={end} d={`M ${x+dx*12-dy*6} ${y+dy*12+dx*6} L ${x} ${y} L ${x+dx*12+dy*6} ${y+dy*12-dx*6}`}
+    stroke={ink} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" fill="none" />;
+}
+
 export function SketchArrow(props: EdgeProps) {
   const { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, selected, data } = props;
-  const [dx, dy] = offsets[targetPosition];
-  const x = targetX + dx * 5, y = targetY + dy * 5;
+  const heads = data?.heads ?? "to";
+  const from = heads === "from" || heads === "both", to = heads === "to" || heads === "both";
+  const [sx, sy] = offsets[sourcePosition], [tx, ty] = offsets[targetPosition];
+  const x1 = sourceX + sx * (from ? 5 : 0), y1 = sourceY + sy * (from ? 5 : 0);
+  const x2 = targetX + tx * (to ? 5 : 0), y2 = targetY + ty * (to ? 5 : 0);
   const future = !!data?.future;
   const ink = selected ? "#7253e8" : future ? "#868698" : "#343545";
   const strokeWidth = selected ? 3 : 2;
   const path = useMemo(() => {
-    const [line] = getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX: x, targetY: y,
+    const [line] = getSmoothStepPath({ sourceX:x1, sourceY:y1, sourcePosition, targetX:x2, targetY:y2,
       targetPosition, borderRadius: 15, offset: 25 });
     return generator.toPaths(generator.path(line, { seed: seed(id), roughness: 0.8, bowing: 1.5,
       disableMultiStroke: true }))[0]?.d ?? line;
-  }, [id, sourceX, sourceY, sourcePosition, x, y, targetPosition]);
+  }, [id, x1, y1, sourcePosition, x2, y2, targetPosition]);
   return <>
     <BaseEdge id={id} path={path} interactionWidth={24} style={{ stroke: ink, strokeWidth,
       strokeDasharray: future ? "7 6" : undefined, strokeLinecap: "round" }} />
-    <path d={`M ${x+dx*12-dy*6} ${y+dy*12+dx*6} L ${x} ${y} L ${x+dx*12+dy*6} ${y+dy*12-dx*6}`}
-      stroke={ink} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+    {from && <Arrowhead end="from" x={x1} y={y1} side={sourcePosition} ink={ink} strokeWidth={strokeWidth}/>}
+    {to && <Arrowhead end="to" x={x2} y={y2} side={targetPosition} ink={ink} strokeWidth={strokeWidth}/>}
   </>;
 }

@@ -6,7 +6,7 @@ import { batchSchema, type DocumentSession } from "../contracts/model";
 export function createMcp(session: DocumentSession, writable: boolean) {
   const server = new McpServer({ name: "LyraDraw", version: process.env.LYRADRAW_RELEASE_VERSION ?? "dev" });
   server.registerTool("read_project", {
-    description: "Read the open project, including revision, all diagrams, blocks, coordinates and links. A block's system ID points to its nested diagram.",
+    description: "Read the open project, including revision, diagrams, blocks, coordinates, frames and links. A block's system ID points to its nested diagram. Frames are independent background rectangles. By default, each link points toward its destination.",
     annotations: { readOnlyHint: true },
     inputSchema: {},
   }, async () => {

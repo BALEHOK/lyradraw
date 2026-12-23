@@ -1,7 +1,9 @@
 # LyraDraw specification
 
 - Start on macOS with Electron and TypeScript. No sign-in.
-- Sketch labeled blocks in Excalidraw’s style.
+- Sketch labeled blocks with optional editable subtext in Excalidraw’s style.
+- Draw resizable background frames with a title, fill and border. Frames never own or move blocks.
+- Show a line or arrowheads at either or both ends of a connection.
 - Hover to reveal one arrow per side. Click to add a connected block in that direction. Drag to connect existing blocks.
 - Click a block to select it and change its color, icon or border. Shift-click to select multiple blocks.
 - Mark any block as a system. Click its corner icon to enter its diagram. Back returns to the parent.

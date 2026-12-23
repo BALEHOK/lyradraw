@@ -18,11 +18,21 @@ const block = z.strictObject({
   detail: z.string().max(80).optional(), system: id.optional(),
   icon: z.enum(icons).optional(), dashed: z.boolean().optional(),
 });
+const heads = z.enum(["none", "from", "to", "both"]);
 const link = z.strictObject({
   id, from: id, to: id, fromSide: z.enum(sides), toSide: z.enum(sides),
+  heads: heads.optional(),
+});
+export const MIN_FRAME_WIDTH = 120;
+export const MIN_FRAME_HEIGHT = 64;
+const frame = z.strictObject({
+  id, title: z.string().max(80), x: coordinate, y: coordinate,
+  width: coordinate.min(MIN_FRAME_WIDTH), height: coordinate.min(MIN_FRAME_HEIGHT),
+  color: z.enum(["transparent", ...colors]), border: z.enum(["solid", "dashed", "none"]),
 });
 const diagram = z.strictObject({
   id, blocks: z.array(block).max(5000), links: z.array(link).max(15000),
+  frames: z.array(frame).max(5000).optional(),
 });
 export const projectSchema = z.strictObject({
   version: z.literal(1), id, title: label, root: id,
@@ -44,6 +54,7 @@ export const projectSchema = z.strictObject({
     const ids = new Set(page.blocks.map(b => b.id));
     if (ids.size !== page.blocks.length) invalid("Duplicate block ID");
     if (new Set(page.links.map(e => e.id)).size !== page.links.length) invalid("Duplicate arrow ID");
+    if (page.frames && new Set(page.frames.map(f => f.id)).size !== page.frames.length) invalid("Duplicate frame ID");
     for (const b of page.blocks) if (b.system) pending.push(b.system);
     for (const edge of page.links) {
       if (!ids.has(edge.from) || !ids.has(edge.to) || edge.from === edge.to)
@@ -62,6 +73,10 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("update"), ...target, patch: block.omit({ id: true, system: true }).partial() }),
   z.strictObject({ type: z.literal("extend"), ...target, side: z.enum(sides), newId: id, label }),
   z.strictObject({ type: z.literal("connect"), diagram: id, link }),
+  z.strictObject({ type: z.literal("setArrowheads"), diagram: id, link: id, heads }),
+  z.strictObject({ type: z.literal("addFrame"), diagram: id, frame }),
+  z.strictObject({ type: z.literal("updateFrame"), diagram: id, frame: id, patch: frame.omit({ id:true }).partial() }),
+  z.strictObject({ type: z.literal("removeFrame"), diagram: id, frame: id }),
   z.strictObject({ type: z.literal("reconnect"), ...target, link: id, end: z.enum(["from", "to"]), side: z.enum(sides) }),
   z.strictObject({ type: z.literal("system"), ...target, child: id }),
   z.strictObject({ type: z.literal("unmark"), ...target }),
@@ -76,6 +91,7 @@ export type Project = z.infer<typeof projectSchema>;
 export type Diagram = z.infer<typeof diagram>;
 export type Block = z.infer<typeof block>;
 export type Link = z.infer<typeof link>;
+export type Frame = z.infer<typeof frame>;
 export type Side = typeof sides[number];
 export type Command = z.infer<typeof commandSchema>;
 

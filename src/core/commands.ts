@@ -26,8 +26,12 @@ function paste(project: Project, page: Diagram, { fragment, x, y }: Extract<Comm
     if (!root) project.diagrams.push(target);
     // Block IDs are local to a diagram. Even siblings can use the same IDs.
     const ids = new Map(source.blocks.map(b => [b.id, crypto.randomUUID()]));
-    const dx = root ? x - Math.min(...source.blocks.map(b => b.x)) : 0;
-    const dy = root ? y - Math.min(...source.blocks.map(b => b.y)) : 0;
+    const items = [...source.blocks, ...(source.frames ?? [])];
+    const dx = root && items.length ? x - Math.min(...items.map(b => b.x)) : 0;
+    const dy = root && items.length ? y - Math.min(...items.map(b => b.y)) : 0;
+    for (const f of source.frames ?? []) {
+      (target.frames ??= []).push({ ...f, id:crypto.randomUUID(), x:f.x + dx, y:f.y + dy });
+    }
     for (const b of source.blocks) {
       target.blocks.push({ ...b, id: ids.get(b.id)!, x: b.x + dx, y: b.y + dy,
         system: b.system && diagrams.get(b.system) });
@@ -80,9 +84,25 @@ function apply(project: Project, op: Command) {
     case "connect":
       connect(page, op.link);
       return;
+    case "addFrame":
+      (page.frames ??= []).push(op.frame);
+      return;
+    case "updateFrame":
+    case "removeFrame": {
+      const frame = page.frames?.find(f => f.id === op.frame);
+      if (!frame) throw new Error("Frame not found.");
+      if (op.type === "updateFrame") Object.assign(frame, op.patch);
+      else page.frames = page.frames?.filter(f => f !== frame);
+      return;
+    }
+    case "setArrowheads":
     case "reconnect": {
       const link = page.links.find(e => e.id === op.link);
       if (!link) throw new Error("Arrow not found.");
+      if (op.type === "setArrowheads") {
+        link.heads = op.heads;
+        return;
+      }
       link[op.end] = op.block;
       link[op.end === "from" ? "fromSide" : "toSide"] = op.side;
       checkConnection(page, link);

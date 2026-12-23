@@ -122,6 +122,10 @@ describe("document session with in-memory files", () => {
   it("pastes independent nested diagrams, including repeated local IDs, in one undo step", async () => {
     const {session,revision} = await withDiagram();
     const original = session.dispatch([
+      {type:"addFrame",diagram:"local-engine",frame:{
+        id:"core",title:"Applications",x:-25,y:-70,width:900,height:500,color:"mint",border:"dashed",
+      }},
+      {type:"setArrowheads",diagram:"local-engine",link:"mcp-session",heads:"both"},
       {type:"system", diagram:"local-engine", block:"core", child:"api"},
       {type:"add", diagram:"api", block:{id:"core",label:"Handler",x:10,y:20,color:"sand"}},
     ],revision);
@@ -135,6 +139,10 @@ describe("document session with in-memory files", () => {
     expect(pasted.project.diagrams).toHaveLength(7);
     const local = pasted.project.diagrams.find(d => d.id === copies[6].system)!;
     const hosted = pasted.project.diagrams.find(d => d.id === copies[7].system)!;
+    expect(local.frames?.[0]).toMatchObject({title:"Applications",x:-25,y:-70,width:900,height:500,color:"mint",border:"dashed"});
+    expect(local.frames?.[0].id).not.toBe("core");
+    expect(local.links[0].heads).toBe("both");
+    expect(hosted.frames).toBeUndefined();
     expect(local.blocks[0].id).not.toBe(hosted.blocks[0].id);
     const api = pasted.project.diagrams.find(d => d.id === local.blocks[2].system)!;
     expect(api.blocks[0]).toMatchObject({label:"Handler", x:10, y:20});
@@ -145,6 +153,28 @@ describe("document session with in-memory files", () => {
     const {project} = await session.action("open");
     expect(project.diagrams.find(d => d.id === "api")!.blocks[0].label).toBe("Handler");
     expect(project.diagrams.find(d => d.id === api.id)!.blocks[0].label).toBe("Copy");
+  });
+
+  it("keeps frames independent from blocks, including when validating connections and deleting frames", async () => {
+    const {session,revision} = await withDiagram();
+    const original = session.snapshot().project.diagrams[0];
+    const add: Command = {type:"addFrame", diagram:"overview", frame:{
+      id:"apps",title:"Applications",x:-40,y:-50,width:1600,height:650,color:"transparent",border:"solid",
+    }};
+    const withFrame = session.dispatch([add],revision);
+    expect(() => session.dispatch([add], withFrame.revision)).toThrow("Duplicate frame ID");
+    expect(() => session.dispatch([{type:"connect",diagram:"overview",
+      link:{id:"invalid",from:"desktop",to:"apps",fromSide:"right",toSide:"left"}}],withFrame.revision))
+      .toThrow("Invalid arrow endpoints");
+    expect(() => session.dispatch([{type:"updateFrame",diagram:"overview",frame:"apps",patch:{width:-1}}],withFrame.revision)).toThrow();
+    expect(session.snapshot()).toEqual(withFrame);
+    const after = session.dispatch([
+      {type:"updateFrame",diagram:"overview",frame:"apps",patch:{x:100,y:200,width:600,border:"none"}},
+      {type:"removeFrame",diagram:"overview",frame:"apps"},
+    ],withFrame.revision);
+    expect(after.project.diagrams[0].blocks).toEqual(original.blocks);
+    expect(after.project.diagrams[0].links).toEqual(original.links);
+    expect((await session.action("undo")).project).toEqual(withFrame.project);
   });
 
   it("removes selected trees together and rejects partial or malformed clipboard edits", async () => {

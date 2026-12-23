@@ -5,8 +5,10 @@ LyraDraw starts with a blank diagram. Use the **LyraDraw** menu or the macOS **F
 **Open Recent** lists the last ten files opened or saved on this Mac, newest first. Choose a file to read its current contents from disk. **Clear Recent** removes the history without deleting files.
 
 - Double-click the canvas to add a block. Type its name and press Enter.
+- Select a block and choose **Edit subtext** to add a second line. Double-click existing subtext to edit it. Clear the field and press Enter to remove it.
 - Hover over a block. Click a side arrow to add a neighbor or drag it to an existing block.
-- Click an arrow, then drag either circular handle to a different block or side. Press Escape or drop on empty space to cancel.
+- Click a connection to choose a plain line, an arrow toward either block, or arrows at both ends. Drag either circular handle to reconnect. Press Escape or drop on empty space to cancel.
+- Choose **Frame** (**F**) and drag a rectangle around an area, or click to place a standard frame. Type a title and press Enter. Drag the title to move the frame, double-click it to rename, or select it to resize and change the fill or border. Blocks and arrows stay independent.
 - Click a block to select it. Use the bottom toolbar to change its color, choose a **Block icon**, or switch between solid and dashed borders.
 - Choose **Make system** to give a block its own diagram. Click the stacked squares in the block’s top right corner to enter. Use the breadcrumbs to go back.
 - Shift-click to add or remove blocks from the selection. Press **⌘C** to copy or **⌘X** to cut, then **⌘V** to paste here or in another diagram. Pasting keeps the layout, arrows between selected blocks, and independent copies of their subsystems. Cutting removes arrows to unselected blocks. Undo restores them.
