@@ -1,0 +1,5 @@
+allowBuilds:
+  esbuild: true
+
+overrides:
+  dependency-cruiser>semver@7.8.5: 7.8.6

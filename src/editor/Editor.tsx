@@ -22,6 +22,9 @@ import "@fontsource-variable/inter";
 import "./editor.css";
 
 type CanvasNode = SketchNode | FrameNode;
+const isMac = navigator.platform.startsWith("Mac");
+const shortcut = (key: string, shift = false) =>
+  (isMac ? (shift ? "⇧⌘" : "⌘") : (shift ? "Ctrl+Shift+" : "Ctrl+")) + key;
 const nodeTypes = { sketch: SketchBlock, frame: CanvasFrame };
 const edgeTypes = { sketch: SketchArrow };
 const tools = [
@@ -423,7 +426,7 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
     tool === "arrow" ? source ? "Choose the destination block" : "Choose the first block" :
     tool === "pan" ? "Drag to pan · V to select" : "";
 
-  return <main className={`workspace tool-${tool} ${desktop ? "desktop" : ""}`}>
+  return <main className={`workspace tool-${tool} ${desktop && isMac ? "desktop" : ""}`}>
     <Interaction.Provider value={{ editing:active && editing && editing !== "title" ? {id:active.id,field:editing} : undefined,
       target: wire?.target, start, finish, select: selectBlock,
       open: system => enter([...trail, system]) }}>
@@ -523,7 +526,7 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
         <button data-menu className="island agents-button" title="Agent access" onClick={() => setMenu(menu === "agent" ? undefined : "agent")}>
           <Cable size={18}/>MCP{mcp.access !== "off" && <b/>}
         </button>
-        <button className="primary" onClick={() => action("save")} title="Save (⌘S)"><Save size={17}/>Save</button>
+        <button className="primary" onClick={() => action("save")} title={`Save (${shortcut("S")})`}><Save size={17}/>Save</button>
       </div>
     </header>
     {trail.length > 0 && <nav className="island crumbs">
@@ -535,9 +538,9 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
     </nav>}
     {menu === "file" && <div className="panel file-menu" role="menu">
       {([
-        ["new", "New project", FilePlus2, "⌘N"], ["open", "Open JSON…", FolderOpen, "⌘O"],
+        ["new", "New project", FilePlus2, shortcut("N")], ["open", "Open JSON…", FolderOpen, shortcut("O")],
         ["recent", "Open Recent", History, ""],
-        ["save", "Save", Save, "⌘S"], ["saveAs", "Save as…", SaveAll, "⇧⌘S"],
+        ["save", "Save", Save, shortcut("S")], ["saveAs", "Save as…", SaveAll, shortcut("S", true)],
         ["rename", "Rename project", FilePenLine, ""],
       ] as const).map(([key,label,Icon,keybind]) =>
         <button role="menuitem" key={key} disabled={key === "recent" && !state.recentFiles.length}
@@ -546,7 +549,7 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
     {menu === "recent" && <div className="panel file-menu recent-menu" role="menu" aria-label="Recent files">
       <button role="menuitem" onClick={() => setMenu("file")}><ArrowLeft size={17}/>Open Recent</button>
       {state.recentFiles.map(path => {
-        const slash = path.lastIndexOf("/");
+        const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
         return <button role="menuitem" key={path} title={path} onClick={() => action({type:"openRecent", path})}>
           <FileJson size={17}/><span>{path.slice(slash + 1)}{slash >= 0 && <small><bdi dir="ltr">{path.slice(0, slash) || "/"}</bdi></small>}</span>
         </button>;
@@ -571,8 +574,8 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
         <i/><button title="Fit to screen (0)" aria-label="Fit to screen" onClick={() => flow.fitView(fitOptions)}><Maximize size={16}/></button>
       </div>
       <div className="island">
-        <button aria-label="Undo" title="Undo (⌘Z)" disabled={!state.canUndo} onClick={() => action("undo")}><Undo2 size={18}/></button>
-        <button aria-label="Redo" title="Redo (⇧⌘Z)" disabled={!state.canRedo} onClick={() => action("redo")}><Redo2 size={18}/></button>
+        <button aria-label="Undo" title={`Undo (${shortcut("Z")})`} disabled={!state.canUndo} onClick={() => action("undo")}><Undo2 size={18}/></button>
+        <button aria-label="Redo" title={`Redo (${shortcut("Z", true)})`} disabled={!state.canRedo} onClick={() => action("redo")}><Redo2 size={18}/></button>
       </div>
     </footer>
     {active && !editing && <div className="island format" role="toolbar" aria-label="Block options">
@@ -632,10 +635,10 @@ function Canvas({ state, bridge, desktop, diagram, crumbs, viewport, remember, n
       <p>Click a block to change its color, icon or border. Shift-click to select more blocks.</p>
       <p>Choose <b>Make system</b>. Click the stacked squares in the block’s top right corner to enter.</p>
       <p>Choose <b>Delete subsystem</b> to clear its contents and keep the block and its arrows.</p>
-      <div className="row"><CornerDownRight size={16}/>Back to parent<kbd>⌥ ←</kbd></div>
-      <div className="row">Cut / Copy / Paste<kbd>⌘X / ⌘C / ⌘V</kbd></div>
+      <div className="row"><CornerDownRight size={16}/>Back to parent<kbd>{isMac ? "⌥ ←" : "Alt+←"}</kbd></div>
+      <div className="row">Cut / Copy / Paste<kbd>{shortcut("X")} / {shortcut("C")} / {shortcut("V")}</kbd></div>
       <div className="row">Fit to screen<kbd>0</kbd></div>
-      <div className="row">Undo / Redo<kbd>⌘Z / ⇧⌘Z</kbd></div>
+      <div className="row">Undo / Redo<kbd>{shortcut("Z")} / {shortcut("Z", true)}</kbd></div>
     </aside>}
     {toast && <div role="status" className="toast">{toast}</div>}
   </main>;

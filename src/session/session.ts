@@ -29,7 +29,7 @@ export class Session implements DocumentSession {
   snapshot(): Snapshot {
     return {
       project: this.current, revision: this.revision,
-      dirty: this.saved !== this.current, fileName: this.path?.split("/").pop(),
+      dirty: this.saved !== this.current, fileName: this.path?.split(/[\\/]/).pop(),
       recentFiles: this.recentFiles,
       canUndo: this.undo.length > 0, canRedo: this.redo.length > 0,
     };

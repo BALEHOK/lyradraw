@@ -20,6 +20,7 @@ const packages = (...names) => `(^|/)node_modules/(${names.join("|")})(/|$)`;
 module.exports = {
   allowedSeverity: "error",
   allowed: [
+    { from: { path: source("tests") }, to: { path: "^diagrams/lyradraw\\.json$" } },
     ...Object.entries(layers).map(([layer, dependencies]) => ({
       from: { path: source(layer) },
       to: { path: source(layer, ...dependencies) },

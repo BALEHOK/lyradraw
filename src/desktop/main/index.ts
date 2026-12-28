@@ -9,6 +9,7 @@ import { AgentEndpoint } from "./agent";
 import type { Access, Action, Command } from "../../contracts/model";
 
 app.setName("LyraDraw");
+const isMac = process.platform === "darwin";
 const page = join(__dirname, "renderer/index.html");
 const agent = new AgentEndpoint();
 let main: BrowserWindow | undefined;
@@ -68,8 +69,8 @@ const files = jsonFiles({
 function createWindow() {
   const win = new BrowserWindow({
     width: 1440, height: 910, minWidth: 800, minHeight: 530,
-    backgroundColor: "#fafaf9", title: "LyraDraw", titleBarStyle: "hiddenInset",
-    trafficLightPosition: { x: 18, y: 26 },
+    backgroundColor: "#fafaf9", title: "LyraDraw",
+    ...(isMac && { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 18, y: 26 } }),
     webPreferences: { preload: join(__dirname, "preload.cjs"), nodeIntegration: false, contextIsolation: true, sandbox: true },
   });
   main = win;
@@ -92,7 +93,7 @@ function createWindow() {
   session.subscribe(state => {
     if (win.isDestroyed()) return;
     if (state.recentFiles !== recentFiles) updateHistory(state.recentFiles);
-    win.setDocumentEdited(state.dirty);
+    if (isMac) win.setDocumentEdited(state.dirty);
     win.setTitle(state.project.title + " — LyraDraw");
     win.webContents.send("snapshot", state);
   });
@@ -121,7 +122,7 @@ function installMenu() {
     label, accelerator, click: () => main?.webContents.send("menu-action", action),
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { role: "appMenu" },
+    ...(isMac ? [{ role: "appMenu" as const }] : []),
     { label: "File", submenu: [
       fileItem("new", "New Project", "CmdOrCtrl+N"),
       fileItem("open", "Open…", "CmdOrCtrl+O"),
@@ -144,6 +145,7 @@ function installMenu() {
   ]));
 }
 
+app.on("window-all-closed", () => { if (!isMac) app.quit(); });
 app.whenReady().then(() => {
   recentFiles = loadHistory();
   installMenu();

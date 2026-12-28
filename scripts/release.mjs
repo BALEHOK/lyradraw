@@ -7,7 +7,7 @@ const root = resolve(import.meta.dirname, "..");
 const manifest = join(root, "package.json");
 const applications = resolve(process.env.LYRADRAW_APPLICATIONS_DIR || "/Applications");
 const destination = join(applications, "LyraDraw.app");
-const built = join(root, "release/LyraDraw-darwin-arm64/LyraDraw.app");
+const built = join(root, "dist-packages/LyraDraw-darwin-arm64/LyraDraw.app");
 
 function bundleVersion(app) {
   const plist = join(app, "Contents/Info.plist");
@@ -45,7 +45,6 @@ function release() {
     execFileSync("pnpm", ["run", "package:mac"], {
       cwd: root, stdio: "inherit", env: { ...process.env, LYRADRAW_RELEASE_VERSION: version },
     });
-    execFileSync("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", built], { stdio: "inherit" });
     execFileSync("/usr/bin/ditto", [built, staged]);
     execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", staged]);
     if (bundleVersion(staged) !== version) throw new Error("Packaged version does not match the release.");

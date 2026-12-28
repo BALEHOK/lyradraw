@@ -1,12 +1,12 @@
 import { jsonFiles } from "../storage/json";
 import { Session } from "../session/session";
 import type { EditorBridge } from "../contracts/model";
-import { fixture } from "./fixture";
+import example from "../../diagrams/lyradraw.json";
 
 // Every test gets fresh dialogs and files. Only the OS boundary is simulated.
 export function memory() {
   const disk = {
-    path: "diagram.json", files: new Map([["diagram.json", JSON.stringify(fixture())]]),
+    path: "diagram.json", files: new Map([["diagram.json", JSON.stringify(example)]]),
     get contents() { return this.files.get(this.path) ?? ""; },
     set contents(value: string) { this.files.set(this.path, value); },
     cancel: false, discard: true, failWrite: false,

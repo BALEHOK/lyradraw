@@ -1,6 +1,14 @@
 import { expect, it } from "vitest";
 import { memory } from "../memory";
 
+it("shows only the file name in save notifications on Windows", async () => {
+  const {session, disk} = memory();
+  disk.path = "C:\\Projects\\design.json";
+  const saved = await session.action("saveAs");
+  expect(saved.fileName).toBe("design.json");
+  expect(saved.recentFiles).toEqual([disk.path]);
+});
+
 it("starts blank and creates a fresh empty diagram without a special example action", async () => {
   const {session} = memory();
   const initial = session.snapshot();
