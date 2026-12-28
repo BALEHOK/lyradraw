@@ -6,7 +6,7 @@ LyraDraw is a desktop whiteboard for sketching systems. Connect blocks with arro
 
 ## Install
 
-Choose your platform below and click **Download raw file** on GitHub. Compare the archive’s SHA-256 hash with [SHA256SUMS](release/SHA256SUMS) before extracting it. The hash checks the download against this repository. It cannot verify the publisher.
+Choose your platform below and click **Download raw file** on GitHub. Both downloads are covered by the [LyraDraw license](LICENSE). Compare the archive’s SHA-256 hash with [SHA256SUMS](release/SHA256SUMS) before extracting it. The hash checks the download against this repository. It cannot verify the publisher.
 
 | Download | Installation |
 | --- | --- |
@@ -69,3 +69,13 @@ pnpm start
 | `pnpm test:ui` | Editor and desktop tests. Requires Google Chrome and Electron. |
 
 See [development notes](docs/development.md) for the architecture and local release process.
+
+## License
+
+LyraDraw is free and source-available under the [Apache License 2.0 with Commons Clause 1.0](LICENSE). You can use it for personal projects and paid work, sell diagrams you create, and modify and share the app for free under those terms.
+
+Selling LyraDraw or charging for hosted access to it requires separate permission. This restriction also covers paid products and services that derive all or a substantial part of their value from LyraDraw’s functionality. Third-party components retain their own licenses.
+
+## Contributing
+
+Bug reports and feature requests are welcome. Before submitting code or documentation, read the [contribution guide](CONTRIBUTING.md) and [Contributor License Agreement](CLA.md).

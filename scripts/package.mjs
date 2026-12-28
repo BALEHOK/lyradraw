@@ -13,6 +13,7 @@ async function buildApp(mac) {
     dir: "dist", name: "LyraDraw", out: "dist-packages", overwrite: true,
     platform: mac ? "darwin" : "win32", arch: mac ? "arm64" : "x64",
     appBundleId: "com.lyradraw.desktop", icon: mac ? "src/desktop/LyraDraw.icns" : "src/desktop/LyraDraw.ico",
+    extraResource: "LICENSE",
     electronVersion: require("electron/package.json").version,
     download: { checksums: require("electron/checksums.json"), cacheRoot: process.env.electron_config_cache },
     asar: true, prune: false,

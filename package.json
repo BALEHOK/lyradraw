@@ -2,6 +2,7 @@
   "name": "lyradraw",
   "productName": "LyraDraw",
   "version": "0.2.3",
+  "license": "SEE LICENSE IN LICENSE",
   "main": "dist/main.cjs",
   "private": true,
   "scripts": {
